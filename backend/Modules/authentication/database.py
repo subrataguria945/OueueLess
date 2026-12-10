@@ -198,6 +198,30 @@ def update_refresh_token_indb(user_id: int, refresh_token: str):
         return {"status": 404, "error": "Error While Connecting DB"}
 
 
+# Clear refresh token from database on logout
+def clear_refresh_token_indb(user_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE public.users
+                    SET refreshtoken = NULL,
+                        updatedat = CURRENT_TIMESTAMP
+                    WHERE userid = %s;
+                    """,
+                    (user_id,),
+                )
+                if cur.rowcount == 0:
+                    con.rollback()
+                    return {"status": 404, "error": "User not found"}
+                con.commit()
+                return {"status": 200, "message": "Logged out successfully"}
+    except Exception as e:
+        print(f"Error clearing refresh token: {e}")
+        return {"status": 500, "error": "Error while logging out"}
+
+
 # Authenticate or register Google OAuth account via sp_google_login
 def check_google_account(fullname, email, google_id):
     try:

@@ -33,6 +33,7 @@ def get_all_shop_details(admin_id, limit, offset):
             }
 
 
+
 # Fetch all users for admin view via sp_get_all_user_details
 def get_all_users_details(admin_id, limit, offset):
     with get_connection() as conn:
@@ -63,6 +64,7 @@ def get_all_users_details(admin_id, limit, offset):
                 "users": response["users"],
                 "total_records": total_records
             }
+
 
 # Fetch all owners and their shop details for admin
 def get_all_owners_details(admin_id, limit, offset):

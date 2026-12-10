@@ -1,6 +1,6 @@
-from fastapi import APIRouter , Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from .models import UserLogin , RefreshTokenRequest , ForgetPassword, ChangePassword , ResetPassword , VerifyRegistrationOTP  , InitiateUserRegister , UserRegisterGoogle
-from Modules.authentication.utility import login_user as login , change_password as change_pass, initiate_register , veriy_and_register_user , manage_google_user , check_and_send_forget_password_link , reset_password as reset_pass , refresh_user_token
+from Modules.authentication.utility import login_user as login , change_password as change_pass, initiate_register , veriy_and_register_user , manage_google_user , check_and_send_forget_password_link , reset_password as reset_pass , refresh_user_token, logout_user
 from Library.Security.gatekeeper import require_active_user
 router = APIRouter()
 
@@ -45,6 +45,17 @@ def reset_password(data : ResetPassword):
 @router.post("/refresh")
 def generate_new_access_token(data : RefreshTokenRequest):
     response = refresh_user_token(data.model_dump())
+    return response
+
+
+@router.post("/logout")
+def logout(user_id: int = Depends(require_active_user)):
+    response = logout_user(user_id)
+    if response.get("status") == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Logout failed"),
+        )
     return response
 
 

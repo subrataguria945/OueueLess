@@ -1,4 +1,12 @@
-from .database import  user_exists_indb, validate_login_indb , insert_user_indb , change_password_indb , update_refresh_token_indb, check_google_account
+from .database import (
+    user_exists_indb,
+    validate_login_indb,
+    insert_user_indb,
+    change_password_indb,
+    update_refresh_token_indb,
+    clear_refresh_token_indb,
+    check_google_account,
+)
 from Library.Security.JWT import generate_access_token , generate_forget_password_token, generate_signup_token , decode_access_token , decode_forget_password_token , decode_refresh_token , generate_refresh_token
 import secrets
 import hashlib
@@ -217,5 +225,19 @@ def refresh_user_token(input: dict):
         "message": "Token refreshed successfully",
         "access_token": new_access_token,
         "token_type": "bearer"
+    }
+
+
+# Logout user by clearing stored refresh token in DB
+def logout_user(user_id: int):
+    response = clear_refresh_token_indb(user_id)
+    if response.get("status") == 200:
+        return {
+            "status": "success",
+            "message": response.get("message")
+        }
+    return {
+        "status": "failed",
+        "message": response.get("error", "Logout failed")
     }
 

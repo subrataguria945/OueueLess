@@ -96,7 +96,6 @@ def update_user(
     response = update_usr(payload)
     return response
 
-
 @router.get("/stats", response_model=DashboardStats)
 def read_dashboard_stats(_: int = Depends(require_admin)):
     stats = get_dashboard_stats()
@@ -108,3 +107,11 @@ def read_dashboard_stats(_: int = Depends(require_admin)):
         )
 
     return stats
+
+
+    if stats is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Dashboard stats not found.",
+        )
+
