@@ -1,3 +1,4 @@
+import secrets
 from Library.Notification.email import send_owner_invite_email
 from Library.Security.JWT import generate_owner_invite_token
 from .database import insert_owner_indb , update_owner_indb , update_user_indb , update_owner_status_indb , update_user_status_indb
@@ -9,7 +10,8 @@ def register_owner(input: dict):
     admin_id = input.get("admin_id")
     fullname = input.get("fullname")
     email = input.get("email")
-    password = input.get("password")
+    # Generate a secure random temporary password if none provided; owner sets their own via invite email
+    password = input.get("password") or secrets.token_urlsafe(24)
     phone = input.get("phone")
     address = input.get("address")
     max_shop_count = input.get("max_shop_count")
@@ -41,8 +43,9 @@ def update_owner(input:dict):
     address = input.get("address")
     max_shop_count = input.get("max_shop_count")
     backup_id = input.get("backup_id")
+    status = input.get("status")
 
-    response = update_owner_indb(admin_id ,owner_id, fullname, email, phone, address, max_shop_count, backup_id)
+    response = update_owner_indb(admin_id ,owner_id, fullname, email, phone, address, max_shop_count, backup_id, status)
     if response.get("status") == 200:
         return {
             "status" : "success",
@@ -63,8 +66,9 @@ def update_user(input:dict):
     email = input.get("email")
     phone = input.get("phone")
     address = input.get("address")
+    status = input.get("status")
 
-    response = update_user_indb(admin_id ,user_id, fullname, email, phone, address)
+    response = update_user_indb(admin_id ,user_id, fullname, email, phone, address , status)
     if response.get("status") == 200:
         return {
             "status" : "success",

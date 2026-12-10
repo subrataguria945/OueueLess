@@ -82,15 +82,15 @@ def insert_owner_indb(admin_user_id, fullname, email, password, phone, address, 
 
 
 # Update owner profile details via sp_update_owner
-def update_owner_indb(admin_user_id, owner_id, fullname, email, phone, address, max_shop_count, backup_id):
+def update_owner_indb(admin_user_id, owner_id, fullname, email, phone, address, max_shop_count, backup_id ,status):
     try:
         with get_connection() as con:
             print("Database connection established successfully.")
             with con.cursor() as cur:
                 try:
                     cur.execute(
-                        "CALL public.sp_update_owner(%s, %s, %s, %s, %s, %s,%s, %s, NULL, NULL, NULL, NULL , NULL, NULL, NULL, NULL, NULL);",
-                        (admin_user_id, owner_id, fullname, email, phone, address, max_shop_count, backup_id)
+                        "CALL public.sp_update_owner(%s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);",
+                        (admin_user_id, owner_id, fullname, email, phone, address, max_shop_count, backup_id, status)
                     )
                     result = cur.fetchone()
                     if result:
@@ -141,15 +141,15 @@ def update_owner_indb(admin_user_id, owner_id, fullname, email, phone, address, 
 
 
 # Update user profile details via sp_update_user
-def update_user_indb(admin_user_id, user_id, fullname, email, phone, address):
+def update_user_indb(admin_user_id, user_id, fullname, email, phone, address,status):
     try:
         with get_connection() as con:
             print("Database connection established successfully.")
             with con.cursor() as cur:
                 try:
                     cur.execute(
-                        "CALL public.sp_update_userby_admin(%s, %s, %s, %s, %s, %s, NULL, NULL, NULL, NULL , NULL, NULL, NULL);",
-                        (admin_user_id, user_id, fullname, address, phone, email)
+                        "CALL public.sp_update_userby_admin(%s, %s, %s, %s, %s, %s, %s, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);",
+                        (admin_user_id, user_id, fullname, address, phone, email, status)
                     )
                     result = cur.fetchone()
                     if result:
@@ -161,6 +161,7 @@ def update_user_indb(admin_user_id, user_id, fullname, email, phone, address):
                             out_email,
                             out_phone,
                             out_address,
+                            out_status
                         ) = result
                         print("Status Code:", status_code)
                         print("Message:", status_message)
@@ -176,7 +177,8 @@ def update_user_indb(admin_user_id, user_id, fullname, email, phone, address):
                                     "fullname": out_fullname,
                                     "email": out_email,
                                     "phone": out_phone,
-                                    "address": out_address
+                                    "address": out_address,
+                                    "status": out_status
                                 }
                             }
                         else:
@@ -267,3 +269,28 @@ def update_user_status_indb(admin_id, user_id, new_status):
     except Exception as e:
         print(f"Error in database connection: {e}")
         return {"status": 404, "error": "Error While Connecting DB"}
+
+
+def get_dashboard_stats():
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT
+                    statsid AS stats_id,
+                    totalusers AS total_customers,
+                    totalowners AS total_owners,
+                    totalshops AS total_shops,
+                    activeusers AS active_customers,
+                    inactiveusers AS inactive_customers,
+                    activeowners AS active_owners,
+                    inactiveowners AS inactive_owners,
+                    activeshops AS active_shops,
+                    inactiveshops AS inactive_shops,
+                    updatedat AS updated_at
+                FROM public.dashboardstats
+                WHERE statsid = %s
+                """,
+                (1,),
+            )
+            return cur.fetchone()

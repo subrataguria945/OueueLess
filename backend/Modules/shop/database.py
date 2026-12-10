@@ -1,6 +1,7 @@
 from Library.Database.pool import get_connection
 from psycopg.types.json import Jsonb
 from psycopg import sql
+import psycopg
 
 #create shop for owner
 def create_shop_for_owner(user_id: int, data: dict):
@@ -213,3 +214,48 @@ def get_active_shops_by_pincode(pincode: str):
                 "shops": shops,
             }
         
+def get_shop_by_id_indb(shop_id):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "select public.get_shop_display_data(%s);",
+                    (shop_id,),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found"
+                    }
+
+                shop_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Shop details retrieved successfully",
+                    "data": shop_data
+                }
+
+    except psycopg.errors.NoDataFound as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 404,
+            "error": "NOT_FOUND",
+            "message": msg or "Shop not found or inactive"
+        }
+    except psycopg.errors.InvalidParameterValue as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg
+        }
+    except Exception as e:
+        print("Get Shop By ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e)
+        }

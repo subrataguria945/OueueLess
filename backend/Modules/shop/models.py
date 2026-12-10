@@ -43,11 +43,10 @@ class CreateShopRequest(BaseModel):
 
 
 class UpdateShopRequest(BaseModel):
-    shop_id: int
-    shop_name: str
+    shop_name: str | None = None
     description: str | None = None
-    address: str
-    city: str
+    address: str | None = None
+    city: str | None = None
     state: str | None = None
     pincode: str | None = None
     phone: str | None = None
@@ -75,8 +74,7 @@ class ShopDetail(BaseModel):
     operating_hours: OperatingHours | None = None
 
 
-class DeleteShopRequest(BaseModel):
-    shop_id: int
+
 
 
 class ActiveShop(BaseModel):

@@ -1,14 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, status,Query
+from fastapi import APIRouter,Path, Depends, HTTPException, status,Query
 
 from Library.Security.gatekeeper import require_active_user
-from .models import CreateShopRequest, DeleteShopRequest, UpdateShopRequest
-from .utility import create_shop, delete_shop, update_shop, get_active_shops
+from .models import CreateShopRequest, UpdateShopRequest
+from .utility import create_shop, delete_shop, update_shop, get_active_shops,get_shop_by_id
 
 router = APIRouter()
 
 
 #create shop route---------------------------
-@router.post("/create", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED)
 def create_shop_route(
     data: CreateShopRequest,
     user_id: int = Depends(require_active_user),
@@ -52,13 +52,13 @@ def create_shop_route(
     )
 
 
-@router.put("/update")
+@router.patch("/{shop_id}")
 def update_shop_route(
     data: UpdateShopRequest,
+    shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
-    payload = data.model_dump(exclude={"shop_id"})
-    result = update_shop(user_id, data.shop_id, payload)
+    result = update_shop(user_id, shop_id, data.model_dump())
 
     if result is None:
         raise HTTPException(
@@ -102,13 +102,12 @@ def update_shop_route(
 
 
 # Deactivate shop route
-@router.put("/status")
-@router.delete("/delete")
+@router.delete("/{shop_id}")
 def delete_shop_route(
-    data: DeleteShopRequest,
+    shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
-    result = delete_shop(user_id, data.shop_id)
+    result = delete_shop(user_id, shop_id)
 
     if result is None:
         raise HTTPException(
@@ -146,6 +145,7 @@ def delete_shop_route(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail="Shop deactivation failed due to a database error.",
     )
+
 @router.get("/activeshops-by-pincode")
 def get_active_shops_route(
     pincode: str = Query(
@@ -196,3 +196,26 @@ def get_active_shops_route(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=message or "Unable to retrieve active shops.",
     )
+
+# Get shop details by id
+@router.get("/{shop_id}")
+def get_shop_by_id_route(shop_id: int = Path(..., gt=0), user_id: int = Depends(require_active_user)):
+    response = get_shop_by_id(shop_id)
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop not found")
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request")
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error")
+        )
+
+    return response
