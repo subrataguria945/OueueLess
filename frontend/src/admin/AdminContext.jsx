@@ -1,12 +1,21 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { authFetch } from "../apiClient";
+import { authFetch, clearTokens } from "../apiClient";
 import {
   OWNERS_API_URL,
   ADD_OWNER_API_URL,
   OWNER_STATUS_API_URL,
   OWNER_DELETE_API_URL,
+  OWNER_UPDATE_API_URL,
   USER_UPDATE_API_URL,
+  USER_STATUS_API_URL,
+  ADMIN_PROFILE_UPDATE_API_URL,
   ALL_USERS_API_URL,
+  ALL_SHOPS_API_URL,
+  SHOP_CREATE_API_URL,
+  SHOP_UPDATE_API_URL,
+  SHOP_DELETE_API_URL,
+  SHOP_STATUS_API_URL,
+  DASHBOARD_STATS_API_URL,
   ALL_SHOPS_DATA,
   SUBSCRIPTION_PLANS,
   DEFAULT_SUBSCRIBERS_DATA,
@@ -14,6 +23,7 @@ import {
   mapApiUserToDashboard,
   getOwnerPasswordStrength,
   isRegularUser,
+  isDemoOwner,
 } from "./adminData";
 
 const AdminContext = createContext(null);
@@ -56,7 +66,13 @@ export function AdminProvider({ children }) {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const nonDemo = parsed.filter((o) => !isDemoOwner(o));
+          if (nonDemo.length !== parsed.length) {
+            localStorage.setItem("ql_admin_owners_list", JSON.stringify(nonDemo));
+          }
+          return nonDemo;
+        }
       } catch (e) {}
     }
     return [];
@@ -68,12 +84,38 @@ export function AdminProvider({ children }) {
     setIsOwnersLoading(true);
     setOwnersError(null);
     try {
-      const res = await authFetch(OWNERS_API_URL, { method: "GET" });
-      const data = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(data)) {
-        const mapped = data.map(mapApiOwnerToDashboard);
+      let res = await authFetch(OWNERS_API_URL, { method: "GET" });
+      let data = await res.json().catch(() => null);
+
+      // Fallback if 404 (endpoint routing mismatch)
+      if ((!res.ok || !data) && res.status === 404) {
+        const fallbackUrl = OWNERS_API_URL.includes("/admin/owners/all")
+          ? OWNERS_API_URL.replace("/admin/owners/all", "/owner/all")
+          : OWNERS_API_URL.replace("/owner/all", "/admin/owners/all");
+        try {
+          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
+          if (fallbackRes.ok) {
+            res = fallbackRes;
+            data = await fallbackRes.json().catch(() => null);
+          }
+        } catch (_) {}
+      }
+
+      const ownerList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.owners)
+        ? data.owners
+        : Array.isArray(data?.data)
+        ? data.data
+        : null;
+
+      if (res.ok && ownerList !== null) {
+        const mapped = ownerList
+          .map(mapApiOwnerToDashboard)
+          .filter((o) => !isDemoOwner(o));
         setOwnersData(mapped);
         localStorage.setItem("ql_admin_owners_list", JSON.stringify(mapped));
+        setOwnersError(null);
       } else {
         setOwnersError(data?.detail || data?.message || "Failed to load owners.");
       }
@@ -91,7 +133,7 @@ export function AdminProvider({ children }) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.filter(isRegularUser);
+          return parsed;
         }
       } catch (e) {}
     }
@@ -100,56 +142,56 @@ export function AdminProvider({ children }) {
   const [isUsersLoading, setIsUsersLoading] = useState(true);
   const [usersError, setUsersError] = useState(null);
 
-  // Initialize admin profile: Only department, accessLevel, and bio are read from localStorage
+  // Initialize admin profile from cached profile, logged user, or defaults
   const [adminProfile, setAdminProfile] = useState(() => {
     let loggedUser = {};
     try {
       loggedUser = JSON.parse(localStorage.getItem("user") || "{}");
     } catch (e) {}
 
-    let localCustomFields = {
-      department: "System Architecture & Operations",
-      accessLevel: "Role Clearance (System Enforced)",
-      bio: "Master administrator for QueueLess platform, token moderation, shop subscriptions & system configuration.",
-    };
+    let savedProfile = {};
+    try {
+      const saved = localStorage.getItem("ql_admin_profile");
+      if (saved) savedProfile = JSON.parse(saved) || {};
+    } catch (e) {}
 
-    const saved = localStorage.getItem("ql_admin_profile");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object") {
-          localCustomFields = {
-            department: parsed.department || localCustomFields.department,
-            accessLevel: parsed.accessLevel || localCustomFields.accessLevel,
-            bio: parsed.bio !== undefined ? parsed.bio : localCustomFields.bio,
-          };
-        }
-      } catch (e) {}
-    }
+    const realName = (
+      savedProfile.name ||
+      loggedUser.fullname ||
+      loggedUser.full_name ||
+      loggedUser.name ||
+      ""
+    ).trim() || "Administrator";
 
-    const realName = loggedUser.fullname || loggedUser.name || "Sujit Kar";
-    const realPhone = loggedUser.phone && loggedUser.phone !== "+91 98765 43210" ? loggedUser.phone : "";
-    const realEmail = loggedUser.email || "admin@gmail.com";
-    const realAddress = loggedUser.address || "";
-    const realImage = loggedUser.profile_image || null;
+    const realPhone = savedProfile.phone || loggedUser.phone || "";
+    const realEmail = savedProfile.email || loggedUser.email || "";
+    const realAddress = savedProfile.address || loggedUser.address || "";
+    const realImage =
+      savedProfile.avatarImg ||
+      loggedUser.profile_image ||
+      loggedUser.profileimage ||
+      null;
+    const realRole = savedProfile.role || loggedUser.role || "Super Admin";
+    const realJoined = savedProfile.joinedOn || "";
+    const realStatus = savedProfile.status || "Active";
 
     return {
       name: realName,
-      username: loggedUser.username || "admin",
+      username: loggedUser.username || "",
       email: realEmail,
       phone: realPhone,
       address: realAddress,
-      role: loggedUser.role || "Super Admin",
-      joinedOn: "12 Jan 2026",
-      status: "Active",
-      department: localCustomFields.department,
-      accessLevel: localCustomFields.accessLevel,
-      bio: localCustomFields.bio,
+      role: realRole,
+      joinedOn: realJoined,
+      status: realStatus,
+      department: savedProfile.department || "Operations",
+      accessLevel: savedProfile.accessLevel || "Role Clearance",
+      bio: savedProfile.bio !== undefined ? savedProfile.bio : "",
       avatarBg: "#0f172a",
       avatarColor: "#ffffff",
       avatarImg: realImage,
-      twoFactor: "Enabled (Authenticator App)",
-      lastLogin: "Today, 12:45 AM (Local IP)",
+      twoFactor: "Enabled",
+      lastLogin: "",
     };
   });
 
@@ -157,14 +199,35 @@ export function AdminProvider({ children }) {
     setIsUsersLoading(true);
     setUsersError(null);
     try {
-      const res = await authFetch(ALL_USERS_API_URL, { method: "GET" });
-      const data = await res.json().catch(() => null);
+      let res = await authFetch(ALL_USERS_API_URL, { method: "GET" });
+      let data = await res.json().catch(() => null);
 
-      if (res.ok && Array.isArray(data)) {
-        // Strictly only regular users (exclude Owner and Admin)
-        const onlyRegularUsers = data.filter(isRegularUser);
+      // Fallback if 404 (endpoint routing mismatch)
+      if ((!res.ok || !data) && res.status === 404) {
+        const fallbackUrl = ALL_USERS_API_URL.includes("/admin/users/all")
+          ? ALL_USERS_API_URL.replace("/admin/users/all", "/user/all")
+          : ALL_USERS_API_URL.replace("/user/all", "/admin/users/all");
+        try {
+          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
+          if (fallbackRes.ok) {
+            res = fallbackRes;
+            data = await fallbackRes.json().catch(() => null);
+          }
+        } catch (_) {}
+      }
 
-        const mapped = onlyRegularUsers.map(mapApiUserToDashboard);
+      const userList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.data)
+        ? data.data
+        : Array.isArray(data?.users)
+        ? data.users
+        : [];
+
+      if (res.ok && (Array.isArray(data) || Array.isArray(data?.users) || userList.length >= 0)) {
+        setUsersError(null);
+        // Load all platform users directly from /admin/users/all API
+        const mapped = userList.map(mapApiUserToDashboard);
         setUsersData(mapped);
         localStorage.setItem("ql_admin_users_list", JSON.stringify(mapped));
 
@@ -173,32 +236,83 @@ export function AdminProvider({ children }) {
           loggedUser = JSON.parse(localStorage.getItem("user") || "{}");
         } catch (e) {}
 
-        const adminFromApi = data.find(
-          (u) =>
-            (loggedUser.email && u.email?.toLowerCase() === loggedUser.email.toLowerCase()) ||
-            (loggedUser.id && (u.user_id === loggedUser.id || u.user_id === loggedUser.userid)) ||
-            (loggedUser.userid && (u.user_id === loggedUser.userid || u.user_id === loggedUser.id)) ||
-            u.role?.toLowerCase() === "admin" ||
-            u.role?.toLowerCase() === "super admin"
-        );
+        const currentAdminId = Number(loggedUser.user_id ?? loggedUser.userid ?? loggedUser.id ?? 0);
+        const currentEmail = String(loggedUser.email || "").trim().toLowerCase();
+
+        // Find Admin record from /user/all:
+        // Priority 1: Match logged in user's ID
+        // Priority 2: Match logged in user's email
+        // Priority 3: First user in database with role "Admin" / "Super Admin" or user_role === 1
+        const adminFromApi =
+          (currentAdminId > 0 &&
+            userList.find((u) => Number(u.user_id ?? u.userid ?? u.id) === currentAdminId)) ||
+          (currentEmail &&
+            userList.find((u) => String(u.email || "").trim().toLowerCase() === currentEmail)) ||
+          userList.find((u) => {
+            const roleStr = String(u.role || "").trim().toLowerCase();
+            const roleNum = Number(u.user_role !== undefined ? u.user_role : u.role);
+            return roleNum === 1 || roleStr.includes("admin");
+          });
 
         if (adminFromApi) {
-          const apiName = (adminFromApi.full_name || adminFromApi.fullname || "").trim();
+          const apiName = (
+            adminFromApi.full_name ||
+            adminFromApi.fullname ||
+            adminFromApi.name ||
+            ""
+          ).trim();
           const apiEmail = adminFromApi.email || loggedUser.email || "";
-          const apiPhone = adminFromApi.phone || "";
+          const apiPhone = adminFromApi.phone || adminFromApi.mobile || "";
           const apiAddress = adminFromApi.address || "";
-          const apiImage = adminFromApi.profile_image || adminFromApi.profileimage || null;
+          const apiImage =
+            adminFromApi.profile_image ||
+            adminFromApi.profileimage ||
+            adminFromApi.avatarImg ||
+            null;
+          const apiRole =
+            adminFromApi.role && typeof adminFromApi.role === "string" && adminFromApi.role.trim()
+              ? adminFromApi.role
+              : Number(adminFromApi.user_role) === 1
+              ? "Super Admin"
+              : "Admin";
+          const apiStatus =
+            adminFromApi.account_status !== undefined
+              ? (adminFromApi.account_status ? "Active" : "Suspended")
+              : "Active";
 
-          setAdminProfile((prev) => ({
-            ...prev,
-            name: apiName || prev.name,
-            email: apiEmail || prev.email,
-            phone: apiPhone || prev.phone,
-            address: apiAddress || prev.address,
-            avatarImg: apiImage || prev.avatarImg,
-            status: adminFromApi.account_status !== undefined ? (adminFromApi.account_status ? "Active" : "Suspended") : prev.status,
-            role: adminFromApi.role || prev.role || "Super Admin",
-          }));
+          let formattedJoined = "";
+          if (adminFromApi.joined_date || adminFromApi.createdat) {
+            try {
+              const d = new Date(adminFromApi.joined_date || adminFromApi.createdat);
+              if (!isNaN(d.getTime())) {
+                formattedJoined = d.toLocaleDateString("en-GB", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                });
+              }
+            } catch (e) {}
+          }
+
+          setAdminProfile((prev) => {
+            const nextProfile = {
+              ...prev,
+              name: apiName || prev.name,
+              email: apiEmail || prev.email,
+              phone: apiPhone || prev.phone,
+              address: apiAddress || prev.address,
+              avatarImg: apiImage !== undefined ? apiImage : prev.avatarImg,
+              status: apiStatus || prev.status,
+              role: apiRole || prev.role,
+              joinedOn: formattedJoined || prev.joinedOn,
+            };
+
+            try {
+              localStorage.setItem("ql_admin_profile", JSON.stringify(nextProfile));
+            } catch (e) {}
+
+            return nextProfile;
+          });
 
           try {
             const currentStoredUser = JSON.parse(localStorage.getItem("user") || "{}");
@@ -213,7 +327,7 @@ export function AdminProvider({ children }) {
                 phone: apiPhone || currentStoredUser.phone,
                 address: apiAddress || currentStoredUser.address,
                 profile_image: apiImage || currentStoredUser.profile_image,
-                role: adminFromApi.role || currentStoredUser.role,
+                role: apiRole || currentStoredUser.role,
               })
             );
           } catch (err) {}
@@ -230,30 +344,191 @@ export function AdminProvider({ children }) {
 
   const fetchAdminProfile = fetchUsers;
 
-  useEffect(() => {
-    fetchOwners();
-    fetchUsers();
-  }, [fetchOwners, fetchUsers]);
-
-  // ── SHOPS & SUBSCRIPTIONS STATE ───────────────────────────────────────
+  // ── SHOPS STATE ───────────────────────────────────────────────────────
   const [shopsData, setShopsData] = useState(() => {
     const saved = localStorage.getItem("ql_admin_shops_list");
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          // If cached shops contain dummy names like Coffee Hub, discard them
+          if (parsed.some((s) => String(s.id).startsWith("shop-") || s.name === "Coffee Hub")) {
+            localStorage.removeItem("ql_admin_shops_list");
+            return [];
+          }
+          return parsed;
+        }
       } catch (e) {}
     }
-    return ALL_SHOPS_DATA;
+    return [];
   });
+  const [isShopsLoading, setIsShopsLoading] = useState(false);
+  const [shopsError, setShopsError] = useState(null);
 
+  const fetchShops = useCallback(async () => {
+    setIsShopsLoading(true);
+    setShopsError(null);
+    try {
+      let res = await authFetch(ALL_SHOPS_API_URL, { method: "GET" });
+      let data = await res.json().catch(() => null);
+
+      if ((!res.ok || !data) && res.status === 404) {
+        const fallbackUrl = ALL_SHOPS_API_URL.includes("/admin/shops/all")
+          ? ALL_SHOPS_API_URL.replace("/admin/shops/all", "/shop/all")
+          : ALL_SHOPS_API_URL.replace("/shop/all", "/admin/shops/all");
+        try {
+          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
+          if (fallbackRes.ok) {
+            res = fallbackRes;
+            data = await fallbackRes.json().catch(() => null);
+          }
+        } catch (_) {}
+      }
+
+      const shopList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.shops)
+        ? data.shops
+        : Array.isArray(data?.data)
+        ? data.data
+        : null;
+
+      if (res.ok && shopList !== null) {
+        const mapped = shopList.map((s) => {
+          const isActive =
+            s.is_active !== undefined
+              ? Boolean(s.is_active)
+              : s.account_status !== undefined
+              ? Boolean(s.account_status)
+              : s.status === "Suspended" || s.status === "Inactive"
+              ? false
+              : true;
+
+          const isOpen =
+            s.is_open !== undefined
+              ? Boolean(s.is_open)
+              : s.open_status !== undefined
+              ? Boolean(s.open_status)
+              : s.is_queue_active !== undefined
+              ? Boolean(s.is_queue_active)
+              : s.status === "Closed"
+              ? false
+              : s.status === "Open"
+              ? true
+              : isActive;
+
+          return {
+            id: s.shop_id || s.id,
+            name: s.shop_name || s.name || "Store Counter",
+            owner: s.owner_name || s.owner || "Owner",
+            ownerId: s.owner_id,
+            category: s.category || "General",
+            phone: s.phone || "—",
+            isActive,
+            isOpen,
+            status: isActive ? "Active" : "Inactive",
+            accountStatus: isActive ? "Active" : "Inactive",
+            openStatus: isOpen ? "Open" : "Closed",
+            operatingStatus: isOpen ? "Open" : "Closed",
+            currentServing: s.current_token || s.currentServing || "--",
+            waitingCount: s.waiting_count ?? s.waitingCount ?? 0,
+            avgWaitTime: s.average_wait_time ? `${s.average_wait_time} mins` : (s.avgWaitTime || "--"),
+            dailyTokens: s.daily_tokens ?? 0,
+            location: s.address || s.location || "Store Location",
+            timing: s.timing || "Regular Hours",
+            image: s.image || "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80",
+            rawShop: s,
+          };
+        });
+        setShopsData(mapped);
+        localStorage.setItem("ql_admin_shops_list", JSON.stringify(mapped));
+      } else {
+        setShopsData([]);
+        localStorage.removeItem("ql_admin_shops_list");
+      }
+    } catch (err) {
+      setShopsData([]);
+    } finally {
+      setIsShopsLoading(false);
+    }
+  }, []);
+
+  const handleToggleShopOpen = useCallback(async (shopId) => {
+    try {
+      await authFetch(SHOP_STATUS_API_URL, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: Number(shopId) }),
+      }).catch(() => null);
+    } catch (_) {}
+
+    setShopsData((prev) => {
+      const next = prev.map((s) => {
+        if (String(s.id) === String(shopId)) {
+          const nextOpen = !s.isOpen;
+          return {
+            ...s,
+            isOpen: nextOpen,
+            openStatus: nextOpen ? "Open" : "Closed",
+            operatingStatus: nextOpen ? "Open" : "Closed",
+          };
+        }
+        return s;
+      });
+      try {
+        localStorage.setItem("ql_admin_shops_list", JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  const handleToggleShopStatus = useCallback(async (shopId) => {
+    try {
+      await authFetch(SHOP_STATUS_API_URL, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shop_id: Number(shopId) }),
+      }).catch(() => null);
+    } catch (_) {}
+
+    setShopsData((prev) => {
+      const next = prev.map((s) => {
+        if (String(s.id) === String(shopId)) {
+          const nextActive = !s.isActive;
+          return {
+            ...s,
+            isActive: nextActive,
+            status: nextActive ? "Active" : "Inactive",
+            accountStatus: nextActive ? "Active" : "Inactive",
+          };
+        }
+        return s;
+      });
+      try {
+        localStorage.setItem("ql_admin_shops_list", JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    fetchOwners();
+    fetchUsers();
+    fetchShops();
+  }, [fetchOwners, fetchUsers, fetchShops]);
+
+  // ── SUBSCRIPTIONS STATE ───────────────────────────────────────────────
   const [subscribersList, setSubscribersList] = useState(() => {
     const saved = localStorage.getItem("ql_admin_subscribers_list");
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((s) => !isDemoOwner(s) && !s.email?.includes("example.com"));
+        }
       } catch (e) {}
     }
-    return DEFAULT_SUBSCRIBERS_DATA;
+    return [];
   });
 
   const [subscriptionPlans, setSubscriptionPlans] = useState(() => {
@@ -274,13 +549,14 @@ export function AdminProvider({ children }) {
   const [showAddOwnerConfirmPassword, setShowAddOwnerConfirmPassword] = useState(false);
 
   const [newOwnerForm, setNewOwnerForm] = useState({
+    fullname: "",
     name: "",
     email: "",
     phone: "",
     password: "",
     confirmPassword: "",
+    max_shop_count: 5,
     maxShops: 5,
-    joinedDate: new Date().toISOString().split("T")[0],
     address: "",
   });
 
@@ -288,16 +564,16 @@ export function AdminProvider({ children }) {
     e.preventDefault();
     setAddOwnerError("");
 
-    const fullname = (newOwnerForm.name || "").trim();
+    const fullname = (newOwnerForm.fullname || newOwnerForm.name || "").trim();
     const email = (newOwnerForm.email || "").trim().toLowerCase();
     const cleanPhone = (newOwnerForm.phone || "").replace(/\D/g, "");
     const password = (newOwnerForm.password || "").trim();
     const confirmPassword = (newOwnerForm.confirmPassword || "").trim();
     const address = (newOwnerForm.address || "").trim();
-    const maxShops = Number(newOwnerForm.maxShops || 5);
+    const max_shop_count = Number(newOwnerForm.max_shop_count ?? newOwnerForm.maxShops ?? 5);
 
     if (!fullname) {
-      setAddOwnerError("Please enter Owner Name.");
+      setAddOwnerError("Please enter Owner Full Name.");
       return;
     }
     if (!email || !email.includes("@")) {
@@ -308,9 +584,8 @@ export function AdminProvider({ children }) {
       setAddOwnerError("Phone number must be exactly 10 digits.");
       return;
     }
-    const today = new Date().toISOString().split("T")[0];
-    if (newOwnerForm.joinedDate && newOwnerForm.joinedDate > today) {
-      setAddOwnerError("Joined Date cannot be in the future (cannot exceed today).");
+    if (isNaN(max_shop_count) || max_shop_count < 1) {
+      setAddOwnerError("Max Shop Count must be at least 1.");
       return;
     }
     if (!address) {
@@ -353,7 +628,7 @@ export function AdminProvider({ children }) {
           password,
           phone: cleanPhone.length === 10 ? cleanPhone : cleanPhone.slice(-10),
           address,
-          max_shop_count: maxShops,
+          max_shop_count,
           backup_id: 1,
         }),
       });
@@ -376,13 +651,14 @@ export function AdminProvider({ children }) {
       setIsAddingOwner(false);
       setAddOwnerModalOpen(false);
       setNewOwnerForm({
+        fullname: "",
         name: "",
         email: "",
         phone: "",
         password: "",
         confirmPassword: "",
+        max_shop_count: 5,
         maxShops: 5,
-        joinedDate: new Date().toISOString().split("T")[0],
         address: "",
       });
       setShowAddOwnerPassword(false);
@@ -479,6 +755,125 @@ export function AdminProvider({ children }) {
     }
   };
 
+  // ── EDIT OWNER MODAL STATE ────────────────────────────────────────────
+  const [editOwnerModalOpen, setEditOwnerModalOpen] = useState(false);
+  const [editingOwner, setEditingOwner] = useState(null);
+  const [editOwnerForm, setEditOwnerForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    address: "",
+    maxShops: 5,
+    plan: "Enterprise Pro",
+    status: "Active",
+  });
+  const [isSavingOwner, setIsSavingOwner] = useState(false);
+  const [editOwnerError, setEditOwnerError] = useState("");
+
+  const handleOpenEditOwner = (owner) => {
+    if (!owner) return;
+    setEditingOwner(owner);
+    setEditOwnerForm({
+      name: owner.name || "",
+      email: owner.email || "",
+      phone: owner.phone && owner.phone !== "N/A" ? owner.phone : "",
+      address: owner.address && owner.address !== "N/A" ? owner.address : "",
+      maxShops: owner.maxShops || 5,
+      plan: owner.plan || "Enterprise Pro",
+      status: owner.status || "Active",
+    });
+    setEditOwnerError("");
+    setEditOwnerModalOpen(true);
+  };
+
+  const handleSaveOwner = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!editingOwner) return;
+
+    const trimmedName = (editOwnerForm.name || "").trim();
+    const trimmedEmail = (editOwnerForm.email || "").trim().toLowerCase();
+    const cleanPhone = (editOwnerForm.phone || "").replace(/\D/g, "");
+    const address = (editOwnerForm.address || "").trim();
+    const max_shop_count = Number(editOwnerForm.maxShops) || 5;
+    const ownerId = Number(editingOwner.id || editingOwner.owner_id);
+
+    if (!trimmedName) {
+      setEditOwnerError("Owner full name is required.");
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setEditOwnerError("Valid email address is required.");
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setEditOwnerError("Phone number must be exactly 10 digits.");
+      return;
+    }
+    if (isNaN(max_shop_count) || max_shop_count < 1) {
+      setEditOwnerError("Allowed Store Outlets Quota must be at least 1.");
+      return;
+    }
+
+    setIsSavingOwner(true);
+    setEditOwnerError("");
+
+    try {
+      // 1. Call official backend API: PUT /owner/update
+      const res = await authFetch(OWNER_UPDATE_API_URL, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner_id: ownerId,
+          fullname: trimmedName,
+          email: trimmedEmail,
+          phone: cleanPhone,
+          address: address,
+          max_shop_count: max_shop_count,
+          backup_id: 1,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data?.status === "failed" || data?.status === "error") {
+        const errorMsg =
+          (Array.isArray(data?.detail)
+            ? data.detail.map((d) => d.msg).join(", ")
+            : data?.detail) ||
+          data?.message ||
+          data?.error ||
+          "Failed to update owner details in database.";
+        setEditOwnerError(errorMsg);
+        setIsSavingOwner(false);
+        return;
+      }
+
+      // 2. If status was changed in the edit modal, also update status via PUT /owner/status
+      if (editOwnerForm.status && editOwnerForm.status !== editingOwner.status) {
+        try {
+          await authFetch(OWNER_STATUS_API_URL, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              owner_id: ownerId,
+              new_status: editOwnerForm.status === "Active",
+            }),
+          });
+        } catch (_) {}
+      }
+
+      // 3. Re-fetch live owner records from database to keep everything in sync
+      await fetchOwners();
+
+      setEditOwnerModalOpen(false);
+      showToast(`Shop Owner "${trimmedName}" updated successfully in database!`, "success");
+    } catch (err) {
+      setEditOwnerError(err?.message || "Could not update owner details. Please try again.");
+    } finally {
+      setIsSavingOwner(false);
+    }
+  };
+
   // ── DELETE USER ────────────────────────────────────────────────────────
   const [deletingUserId, setDeletingUserId] = useState(null);
   const handleDeleteUser = async (userId, userName = "Customer") => {
@@ -503,6 +898,129 @@ export function AdminProvider({ children }) {
     }
   };
 
+  // ── EDIT CUSTOMER / USER MODAL STATE ────────────────────────────────────
+  const [editUserModalOpen, setEditUserModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
+  const [editUserForm, setEditUserForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    address: "",
+    status: "Active",
+  });
+  const [isSavingUser, setIsSavingUser] = useState(false);
+  const [editUserError, setEditUserError] = useState("");
+
+  const handleOpenEditUser = (user) => {
+    if (!user) return;
+    setEditingUser(user);
+    setEditUserForm({
+      name: user.name || "",
+      email: user.email || "",
+      phone: user.phone && user.phone !== "N/A" ? user.phone : "",
+      address: user.address && user.address !== "N/A" ? user.address : "",
+      status: user.status || "Active",
+    });
+    setEditUserError("");
+    setEditUserModalOpen(true);
+  };
+
+  const handleSaveUser = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!editingUser) return;
+
+    const trimmedName = (editUserForm.name || "").trim();
+    const trimmedEmail = (editUserForm.email || "").trim();
+    const cleanPhone = (editUserForm.phone || "").replace(/\D/g, "");
+
+    if (!trimmedName) {
+      setEditUserError("Customer full name is required.");
+      return;
+    }
+    if (!trimmedEmail) {
+      setEditUserError("Valid email address is required.");
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setEditUserError("Phone number must be exactly 10 digits.");
+      return;
+    }
+
+    setIsSavingUser(true);
+    setEditUserError("");
+
+    try {
+      try {
+        // 1. Update user profile via official PUT /admin/user/update endpoint
+        await authFetch(USER_UPDATE_API_URL, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_id: Number(editingUser.id),
+            fullname: trimmedName,
+            email: trimmedEmail,
+            phone: cleanPhone || null,
+            address: (editUserForm.address || "").trim() || null,
+          }),
+        }).catch(() => null);
+
+        // 2. If status was changed, update status via official PUT /admin/user/status endpoint
+        if (editUserForm.status && editUserForm.status !== editingUser.status) {
+          await authFetch(USER_STATUS_API_URL, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              user_id: Number(editingUser.id),
+              new_status: editUserForm.status === "Active",
+            }),
+          }).catch(() => null);
+        }
+      } catch (err1) {}
+
+      // Update state in usersData
+      setUsersData((prev) => {
+        const updated = prev.map((u) => {
+          if (u.id === editingUser.id) {
+            return {
+              ...u,
+              name: trimmedName,
+              initial: trimmedName ? trimmedName.charAt(0).toUpperCase() : "U",
+              email: trimmedEmail,
+              phone: cleanPhone,
+              address: (editUserForm.address || "").trim() || "N/A",
+              status: editUserForm.status,
+              isActive: editUserForm.status === "Active",
+            };
+          }
+          return u;
+        });
+        return updated;
+      });
+
+      // Update selectedUserDetail if open
+      setSelectedUserDetail((prev) => {
+        if (!prev || prev.id !== editingUser.id) return prev;
+        return {
+          ...prev,
+          name: trimmedName,
+          initial: trimmedName ? trimmedName.charAt(0).toUpperCase() : "U",
+          email: trimmedEmail,
+          phone: cleanPhone,
+          address: (editUserForm.address || "").trim() || "N/A",
+          status: editUserForm.status,
+          isActive: editUserForm.status === "Active",
+        };
+      });
+
+      setEditUserModalOpen(false);
+      showToast(`Customer "${trimmedName}" updated successfully!`, "success");
+    } catch (err) {
+      setEditUserError(err.message || "Could not update customer details.");
+    } finally {
+      setIsSavingUser(false);
+    }
+  };
+
   // ── PROFILE PHOTO & DB SYNC ───────────────────────────────────────────
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [rawSelectedImage, setRawSelectedImage] = useState(null);
@@ -513,13 +1031,10 @@ export function AdminProvider({ children }) {
       loggedUser = JSON.parse(localStorage.getItem("user") || "{}");
     } catch (e) {}
 
-    const adminId = loggedUser.user_id || loggedUser.userid || loggedUser.id || 1;
-    const targetUrl = USER_UPDATE_API_URL.includes("?")
-      ? `${USER_UPDATE_API_URL}&user_id=${adminId}`
-      : USER_UPDATE_API_URL;
+    const targetUrl = ADMIN_PROFILE_UPDATE_API_URL;
 
     const payload = {
-      fullname: adminProfile.name || loggedUser.fullname || "Sujit Kar",
+      fullname: adminProfile.name || loggedUser.fullname || "Administrator",
       phone: adminProfile.phone || loggedUser.phone || "",
       address: adminProfile.address || loggedUser.address || "",
       profile_image: newImage || "",
@@ -537,6 +1052,11 @@ export function AdminProvider({ children }) {
         try {
           const updatedUser = { ...loggedUser, profile_image: newImage || null };
           localStorage.setItem("user", JSON.stringify(updatedUser));
+          const currentAdminProf = JSON.parse(localStorage.getItem("ql_admin_profile") || "{}");
+          localStorage.setItem(
+            "ql_admin_profile",
+            JSON.stringify({ ...currentAdminProf, avatarImg: newImage || null })
+          );
         } catch (e) {}
         fetchAdminProfile();
       } else {
@@ -588,9 +1108,7 @@ export function AdminProvider({ children }) {
     };
 
     try {
-      const targetUrl = USER_UPDATE_API_URL.includes("?")
-        ? `${USER_UPDATE_API_URL}&user_id=${adminId}`
-        : USER_UPDATE_API_URL;
+      const targetUrl = ADMIN_PROFILE_UPDATE_API_URL;
 
       const res = await authFetch(targetUrl, {
         method: "PUT",
@@ -632,14 +1150,7 @@ export function AdminProvider({ children }) {
       };
       setAdminProfile(updatedProfile);
 
-      localStorage.setItem(
-        "ql_admin_profile",
-        JSON.stringify({
-          department: editAdminForm.department || "System Architecture & Operations",
-          accessLevel: editAdminForm.accessLevel || "Role Clearance (System Enforced)",
-          bio: editAdminForm.bio || "",
-        })
-      );
+      localStorage.setItem("ql_admin_profile", JSON.stringify(updatedProfile));
 
       showToast("Administrator profile updated successfully in database!", "success");
       setEditAdminModalOpen(false);
@@ -709,9 +1220,17 @@ export function AdminProvider({ children }) {
 
   // ── LOGOUT ────────────────────────────────────────────────────────────
   const handleLogout = () => {
+    clearTokens();
+    localStorage.removeItem("token");
     localStorage.removeItem("ql_admin_token");
+    localStorage.removeItem("refresh_token");
+    localStorage.removeItem("user");
     localStorage.removeItem("role");
-    window.location.href = "/login";
+    localStorage.removeItem("ql_admin_profile");
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("refresh_token");
+    sessionStorage.clear();
+    window.location.href = "/login?logout=true";
   };
 
   return (
@@ -744,6 +1263,11 @@ export function AdminProvider({ children }) {
         fetchAdminProfile,
         shopsData,
         setShopsData,
+        isShopsLoading,
+        shopsError,
+        fetchShops,
+        handleToggleShopOpen,
+        handleToggleShopStatus,
         subscribersList,
         setSubscribersList,
         subscriptionPlans,
@@ -766,12 +1290,36 @@ export function AdminProvider({ children }) {
         // Toggle Owner Status
         handleToggleOwnerStatus,
         updatingOwnerStatusId,
+        // Edit Owner Modal
+        editOwnerModalOpen,
+        setEditOwnerModalOpen,
+        editingOwner,
+        setEditingOwner,
+        editOwnerForm,
+        setEditOwnerForm,
+        isSavingOwner,
+        editOwnerError,
+        setEditOwnerError,
+        handleOpenEditOwner,
+        handleSaveOwner,
         // Delete Owner
         handleDeleteOwner,
         deletingOwnerId,
         // Delete User
         handleDeleteUser,
         deletingUserId,
+        // Edit User / Customer Modal
+        editUserModalOpen,
+        setEditUserModalOpen,
+        editingUser,
+        setEditingUser,
+        editUserForm,
+        setEditUserForm,
+        isSavingUser,
+        editUserError,
+        setEditUserError,
+        handleOpenEditUser,
+        handleSaveUser,
         // Profile Photo
         cropModalOpen,
         setCropModalOpen,

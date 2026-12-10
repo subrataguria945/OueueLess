@@ -7,7 +7,7 @@ def update_user(input:dict):
     phone = input.get("phone")
     profile_image = input.get("profile_image")
     address = input.get("address")
-    response = update_user_indb(user_id, fullname, phone, profile_image,address)
+    response = update_user_indb(user_id, fullname, phone, profile_image, address)
     if response.get("status") == 200:
         return {
             "status": "success",
@@ -21,7 +21,6 @@ def update_user(input:dict):
 
 # Process customer join queue request
 def join_queue(input: dict):
-
     user_id = input.get("user_id")
     shop_id = input.get("shop_id")
     service_id = input.get("service_id")
