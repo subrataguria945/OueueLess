@@ -1,4 +1,4 @@
-from Modules.owner.database import get_connection
+from Library.Database.pool import get_connection
 from psycopg.types.json import Jsonb
 from psycopg import sql
 
