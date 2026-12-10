@@ -1,6 +1,6 @@
 from fastapi import APIRouter , Depends,HTTPException
 from .models import ShopLocationResponse, UserLogin , RefreshTokenRequest , ForgetPassword, ChangePassword , ResetPassword , VerifyRegistrationOTP  , InitiateUserRegister , UserRegisterGoogle, UpdateUserRequest,JoinQueueRequest
-from Library.Authentication.utility import login_user as login , change_password as change_pass, initiate_register , veriy_and_register_user , manage_google_user , check_and_send_forget_password_link , reset_password as reset_pass , refresh_user_token
+from Modules.authentication.utility import (login_user as login,change_password as change_pass,initiate_register,veriy_and_register_user,manage_google_user,check_and_send_forget_password_link,reset_password as reset_pass,refresh_user_token)
 from Library.Security.gatekeeper import require_active_user
 from Modules.user.utility import get_active_shop_locations_service, join_queue, update_user as update_user_details
 router = APIRouter()
