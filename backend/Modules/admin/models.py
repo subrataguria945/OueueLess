@@ -120,4 +120,11 @@ class PaginatedShopResponse(BaseModel):
     status: str
     message: str
     data: list[ShopDetails]
-    pagination: PaginationMeta    
+    pagination: PaginationMeta
+
+
+class PaginatedOwnerResponse(BaseModel):
+    status: str
+    message: str
+    data: list[OwnerDetail]
+    pagination: PaginationMeta

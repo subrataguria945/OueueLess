@@ -4,6 +4,8 @@ from .models import (
     ShopDetails,
     AllUserDetailsResponse,
     OwnerDetail,
+    PaginatedShopResponse,
+    PaginatedOwnerResponse,
     AddOwnerRequest,
     UpdateOwner,
     UpdateUser,
@@ -11,9 +13,9 @@ from .models import (
     UpdateUserStatusRequest,
 )
 from .database import (
-    get_all_shop_details,
+    # get_all_shop_details,
     get_all_users_details,
-    get_all_owners_details,
+    # get_all_owners_details,
 )
 from .utility import (
     register_owner,
@@ -21,6 +23,7 @@ from .utility import (
     update_user as update_usr,
     update_owner_status as update_o_status,
     update_user_status as update_u_status,
+    get_owners_list,  
 )
 from Modules.Pagination.schemas import PaginationParams
 from Modules.Pagination.utility import create_pagination_meta
@@ -65,11 +68,18 @@ def get_all_users(admin_id: int = Depends(require_admin)):
     return response
 
 
-# Get list of all owners with shops (Admin only)
-@router.get("/owners", response_model=list[OwnerDetail])
-@router.get("/owners/all", response_model=list[OwnerDetail])
-def list_owners(admin_id: int = Depends(require_admin)):
-    return get_all_owners_details(admin_id)
+# Get paginated list of all owners with shops (Admin only)
+@router.get("/owners", response_model=PaginatedOwnerResponse)
+@router.get("/owners/all", response_model=PaginatedOwnerResponse)
+def list_owners(
+    pagination: PaginationParams = Depends(),
+    admin_id: int = Depends(require_admin)
+):
+    return get_owners_list(
+        admin_id=admin_id,
+        page=pagination.page,
+        limit=pagination.limit
+    )
 
 
 # Register a new owner (Admin only)

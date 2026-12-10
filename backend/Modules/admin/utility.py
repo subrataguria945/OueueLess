@@ -1,7 +1,7 @@
 from Library.Notification.email import send_owner_invite_email
 from Library.Security.JWT import generate_owner_invite_token
-from .database import insert_owner_indb , update_owner_indb , update_user_indb , update_owner_status_indb , update_user_status_indb
-
+from .database import insert_owner_indb , update_owner_indb , update_user_indb , update_owner_status_indb , update_user_status_indb,get_all_owners_details
+from Modules.Pagination.utility import create_pagination_meta
 
 
 # Register owner in database and send email invitation token
@@ -110,4 +110,25 @@ def update_user_status(input : dict):
             "status" : "failed",
             "message" : response.get("error")
         }
-    
+
+def get_owners_list(admin_id: int, page: int, limit: int | None):
+    response = get_all_owners_details(
+        admin_id,
+        limit,
+        0 if limit is None else (page - 1) * limit
+    )
+
+    total_records = response["total_records"]
+
+    pagination = create_pagination_meta(
+        page=page,
+        limit=limit,
+        total_records=total_records
+    )
+
+    return {
+        "status": "success",
+        "message": "Owners fetched successfully",
+        "data": response["owners"],
+        "pagination": pagination
+    }

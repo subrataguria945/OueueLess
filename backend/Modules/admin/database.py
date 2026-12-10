@@ -52,11 +52,33 @@ def get_all_users_details(admin_id):
             return row[0] if row else {"owners": [], "users": []}
 
 # Fetch all owners and their shop details for admin
-def get_all_owners_details(admin_id):
+def get_all_owners_details(admin_id, limit, offset):
     with get_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("SELECT * FROM public.sp_get_all_owners_details(%s)", (admin_id,))
-            return cur.fetchall()
+
+            # Fetch paginated owners
+            cur.execute(
+                """
+                SELECT *
+                FROM public.sp_get_all_owners_details(%s, %s, %s)
+                """,
+                (admin_id, limit, offset)
+            )
+            owners = cur.fetchall()
+
+            # Fetch total owners count
+            cur.execute(
+                """
+                SELECT public.sp_get_all_owners_count(%s) AS total_records
+                """,
+                (admin_id,)
+            )
+            total_records = cur.fetchone()["total_records"]
+
+            return {
+                "owners": owners,
+                "total_records": total_records
+            }
         
 # Insert a new owner via sp_add_owner stored procedure
 def insert_owner_indb(admin_user_id, fullname, email, password, phone,address, max_shop_count, backup_id):
