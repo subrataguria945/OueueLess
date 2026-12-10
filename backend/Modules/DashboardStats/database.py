@@ -1,6 +1,6 @@
 from psycopg.rows import dict_row
 
-from Modules.owner.database import get_connection
+from Library.Database.pool import get_connection
 
 
 def get_dashboard_stats():
