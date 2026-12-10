@@ -99,3 +99,24 @@ def join_queue_indb(user_id, shop_id, service_id):
         }
 
 
+def fetch_active_shop_locations():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CALL public.sp_get_active_shop_locations(%s)",
+                ("location_cursor",),
+            )
+            cur.fetchone()
+            cur.execute("FETCH ALL FROM location_cursor")
+            rows = cur.fetchall()
+            locations = [
+                {
+                    "city": row[0],
+                    "pincode": str(row[1]),
+                }
+                for row in rows
+            ]
+            cur.execute("CLOSE location_cursor")
+
+        conn.commit()
+        return locations
