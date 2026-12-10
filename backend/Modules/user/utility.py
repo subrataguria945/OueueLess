@@ -1,7 +1,8 @@
-from .database import update_user_indb, join_queue_indb, get_shop_by_id_indb
+from .database import update_user_indb, join_queue_indb, fetch_active_shop_locations
+
 
 # Process user profile update
-def update_user(input:dict):
+def update_user(input: dict):
     user_id = input.get("user_id")
     fullname = input.get("fullname")
     phone = input.get("phone")
@@ -18,6 +19,7 @@ def update_user(input:dict):
             "status": "failed",
             "message": response.get("error")
         }
+
 
 # Process customer join queue request
 def join_queue(input: dict):
@@ -49,6 +51,16 @@ def join_queue(input: dict):
         "message": response.get("message")
     }
 
-# Retrieve shop details by shop_id
-def get_shop_by_id(shop_id: int):
-    return get_shop_by_id_indb(shop_id)
+
+def get_active_shop_locations_service():
+    locations = fetch_active_shop_locations()
+
+    return {
+        "status": "success",
+        "message": (
+            "Active shop locations fetched successfully"
+            if locations
+            else "No active shop locations found"
+        ),
+        "data": locations
+    }

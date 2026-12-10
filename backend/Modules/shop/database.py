@@ -1,6 +1,7 @@
 from Library.Database.pool import get_connection
 from psycopg.types.json import Jsonb
 from psycopg import sql
+import psycopg
 
 #create shop for owner
 def create_shop_for_owner(user_id: int, data: dict):
@@ -212,4 +213,93 @@ def get_active_shops_by_pincode(pincode: str):
                 "message": status_message,
                 "shops": shops,
             }
-        
+
+
+def get_shop_by_id_indb(shop_id):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "select public.get_shop_display_data(%s);",
+                    (shop_id,),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found"
+                    }
+
+                shop_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Shop details retrieved successfully",
+                    "data": shop_data
+                }
+
+    except psycopg.errors.NoDataFound as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 404,
+            "error": "NOT_FOUND",
+            "message": msg or "Shop not found or inactive"
+        }
+    except psycopg.errors.InvalidParameterValue as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg
+        }
+    except Exception as e:
+        print("Get Shop By ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e)
+        }
+
+
+def get_open_shops(location: str | None, search: str | None) -> list[dict]:
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CALL public.sp_search_open_shops(%s, %s, NULL)
+                """,
+                (location, search),
+            )
+
+            result = cur.fetchone()
+            if result is None:
+                raise RuntimeError("sp_search_open_shops returned no result")
+
+            cursor_name = result[0]
+
+            cur.execute(
+                sql.SQL("FETCH ALL FROM {}").format(
+                    sql.Identifier(cursor_name)
+                )
+            )
+            rows = cur.fetchall()
+
+            columns = (
+                "shop_id",
+                "owner_id",
+                "shop_name",
+                "description",
+                "address",
+                "city",
+                "state",
+                "pincode",
+                "phone",
+                "email",
+                "shop_image",
+                "current_serving",
+                "waiting_count",
+                "est_wait_mins",
+            )
+
+            return [dict(zip(columns, row)) for row in rows]
