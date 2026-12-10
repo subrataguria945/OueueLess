@@ -84,7 +84,6 @@ class AllUserDetailsResponse(BaseModel):
 class AddOwnerRequest(BaseModel):
     fullname: str
     email: EmailStr
-    password: str
     phone: str | None = None
     address : str | None = None
     max_shop_count: int
@@ -92,27 +91,31 @@ class AddOwnerRequest(BaseModel):
 
 # Request schema for updating owner profile
 class UpdateOwner(BaseModel):
-    owner_id: int   
-    fullname: str
-    email: EmailStr
+    fullname: str | None = None
+    email: EmailStr | None = None
     phone: str | None = None
     address : str | None = None
-    max_shop_count: int
-    backup_id: int
+    max_shop_count: int | None = None
+    backup_id: int | None = None
+    status: bool | None = None
 
 class UpdateUser(BaseModel):
-    user_id: int   
-    fullname: str
-    email: EmailStr
+    fullname: str | None = None
+    email: EmailStr | None = None
     phone: str | None = None
     address : str | None = None
+    status: bool | None = None
 
-# Request schema for toggling owner active/inactive status
-class UpdateOwnerStatusRequest(BaseModel):
-    owner_id: int   
-    new_status: bool
-
-class UpdateUserStatusRequest(BaseModel):
-    user_id: int   
-    new_status: bool
+class DashboardStats(BaseModel):
+    stats_id: int
+    total_customers: int
+    active_customers: int
+    inactive_customers: int
+    total_owners: int
+    active_owners: int
+    inactive_owners: int
+    total_shops: int
+    active_shops: int
+    inactive_shops: int
+    updated_at: datetime
     

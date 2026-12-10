@@ -10,7 +10,6 @@ def login_user(data : UserLogin):
     return response
 
 @router.post("/google")
-@router.post("/register/google")
 def register_google(data : UserRegisterGoogle):
     response = manage_google_user(data.model_dump())
     return response
@@ -25,14 +24,14 @@ def register_verify(data : VerifyRegistrationOTP):
     response = veriy_and_register_user(data.model_dump())
     return response
 
-@router.post("/password/change")
+@router.put("/password")
 def change_password(data : ChangePassword , user_id : int = Depends(require_active_user)):
     payload = data.model_dump()
     payload["userid"] = user_id
     response = change_pass(payload)
     return response
 
-@router.post("/password/forget")
+@router.post("/password/forgot")
 def forget_password(data : ForgetPassword):
     response = check_and_send_forget_password_link(data.model_dump())
     return response
