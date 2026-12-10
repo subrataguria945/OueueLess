@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any 
-
+from Modules.Pagination.schemas import PaginationMeta
 from pydantic import BaseModel , EmailStr
 
 
@@ -115,4 +115,9 @@ class UpdateOwnerStatusRequest(BaseModel):
 class UpdateUserStatusRequest(BaseModel):
     user_id: int   
     new_status: bool
-    
+
+class PaginatedShopResponse(BaseModel):
+    status: str
+    message: str
+    data: list[ShopDetails]
+    pagination: PaginationMeta    

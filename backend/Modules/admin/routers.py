@@ -22,14 +22,39 @@ from .utility import (
     update_owner_status as update_o_status,
     update_user_status as update_u_status,
 )
+from Modules.Pagination.schemas import PaginationParams
+from Modules.Pagination.utility import create_pagination_meta
+from .models import PaginatedShopResponse
 
 router = APIRouter()
 
 
-@router.get("/shops", response_model=list[ShopDetails])
-@router.get("/shops/all", response_model=list[ShopDetails])
-def get_shops(admin_id: int = Depends(require_admin)):
-    return get_all_shop_details(admin_id)
+@router.get("/shops", response_model=PaginatedShopResponse)
+@router.get("/shops/all", response_model=PaginatedShopResponse)
+def get_shops(
+    pagination: PaginationParams = Depends(),
+    admin_id: int = Depends(require_admin)
+):
+    response = get_all_shop_details(
+        admin_id,
+        pagination.limit,
+        pagination.offset
+    )
+
+    total_records = response["total_records"]
+
+    pagination_meta = create_pagination_meta(
+        page=pagination.page,
+        limit=pagination.limit,
+        total_records=total_records
+    )
+
+    return {
+        "status": "success",
+        "message": "Shops fetched successfully",
+        "data": response["shops"],
+        "pagination": pagination_meta
+    }
 
 
 # Get list of all users (Admin only)
@@ -93,3 +118,4 @@ def update_user_status(
     payload["admin_id"] = admin_id
     response = update_u_status(payload)
     return response
+

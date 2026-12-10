@@ -13,11 +13,35 @@ def get_connection():
     )
 
 
-def get_all_shop_details(admin_id):
+def get_all_shop_details(admin_id, limit, offset):
     with get_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("SELECT * FROM public.sp_get_all_shops_details(%s)", (admin_id,))
-            return cur.fetchall()
+
+            # Fetch shops (paginated or all)
+            cur.execute(
+                """
+                SELECT *
+                FROM public.sp_get_all_shops_details(%s, %s, %s)
+                """,
+                (admin_id, limit, offset)
+            )
+
+            shops = cur.fetchall()
+
+            # Fetch total shops count
+            cur.execute(
+                """
+                SELECT public.sp_get_all_shops_count(%s) AS total_records
+                """,
+                (admin_id,)
+            )
+
+            total_records = cur.fetchone()["total_records"]
+
+            return {
+                "shops": shops,
+                "total_records": total_records
+            }
 
 # Fetch all users for admin view via sp_get_all_user_details
 def get_all_users_details(admin_id):
