@@ -6,24 +6,23 @@ from .models import (
     OwnerDetail,
     PaginatedShopResponse,
     PaginatedOwnerResponse,
+    PaginatedUserResponse,
     AddOwnerRequest,
     UpdateOwner,
     UpdateUser,
     UpdateOwnerStatusRequest,
     UpdateUserStatusRequest,
 )
-from .database import (
-    # get_all_shop_details,
-    get_all_users_details,
-    # get_all_owners_details,
-)
+
 from .utility import (
     register_owner,
     update_owner as update_own,
     update_user as update_usr,
     update_owner_status as update_o_status,
     update_user_status as update_u_status,
+    get_shops_list,
     get_owners_list,  
+    get_users_list,
 )
 from Modules.Pagination.schemas import PaginationParams
 from Modules.Pagination.utility import create_pagination_meta
@@ -38,34 +37,25 @@ def get_shops(
     pagination: PaginationParams = Depends(),
     admin_id: int = Depends(require_admin)
 ):
-    response = get_all_shop_details(
-        admin_id,
-        pagination.limit,
-        pagination.offset
-    )
-
-    total_records = response["total_records"]
-
-    pagination_meta = create_pagination_meta(
+    return get_shops_list(
+        admin_id=admin_id,
         page=pagination.page,
-        limit=pagination.limit,
-        total_records=total_records
+        limit=pagination.limit
     )
-
-    return {
-        "status": "success",
-        "message": "Shops fetched successfully",
-        "data": response["shops"],
-        "pagination": pagination_meta
-    }
 
 
 # Get list of all users (Admin only)
-@router.get("/users", response_model=AllUserDetailsResponse)
-@router.get("/users/all", response_model=AllUserDetailsResponse)
-def get_all_users(admin_id: int = Depends(require_admin)):
-    response = get_all_users_details(admin_id)
-    return response
+@router.get("/users",response_model=PaginatedUserResponse)
+@router.get("/users/all",response_model=PaginatedUserResponse)
+def get_all_users(
+    pagination: PaginationParams = Depends(),
+    admin_id: int = Depends(require_admin)
+):
+    return get_users_list(
+        admin_id=admin_id,
+        page=pagination.page,
+        limit=pagination.limit
+    )
 
 
 # Get paginated list of all owners with shops (Admin only)

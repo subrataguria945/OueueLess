@@ -44,12 +44,35 @@ def get_all_shop_details(admin_id, limit, offset):
             }
 
 # Fetch all users for admin view via sp_get_all_user_details
-def get_all_users_details(admin_id):
+def get_all_users_details(admin_id, limit, offset):
     with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT public.sp_get_all_user_details(%s)", (admin_id,))
-            row = cur.fetchone()
-            return row[0] if row else {"owners": [], "users": []}
+        with conn.cursor(row_factory=dict_row) as cur:
+
+            # Owners এবং paginated Users fetch
+            cur.execute(
+                """
+                SELECT public.sp_get_all_user_details(%s, %s, %s) AS result
+                """,
+                (admin_id, limit, offset)
+            )
+
+            response = cur.fetchone()["result"]
+
+            # Total Users count
+            cur.execute(
+                """
+                SELECT public.sp_get_all_users_count(%s) AS total_records
+                """,
+                (admin_id,)
+            )
+
+            total_records = cur.fetchone()["total_records"]
+
+            return {
+                "owners": response["owners"],
+                "users": response["users"],
+                "total_records": total_records
+            }
 
 # Fetch all owners and their shop details for admin
 def get_all_owners_details(admin_id, limit, offset):

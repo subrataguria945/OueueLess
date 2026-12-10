@@ -128,3 +128,10 @@ class PaginatedOwnerResponse(BaseModel):
     message: str
     data: list[OwnerDetail]
     pagination: PaginationMeta
+
+class PaginatedUserResponse(BaseModel):
+    status: str
+    message: str
+    owners: list[OwnerDetailsForUser]
+    users: list[UserDetailsForUser]
+    pagination: PaginationMeta  
