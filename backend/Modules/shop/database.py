@@ -30,7 +30,7 @@ def create_shop_for_owner(user_id: int, data: dict):
             cur.execute(
                 """
                 CALL public.sp_create_shop(
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     NULL, NULL, NULL
                 )
                 """,
@@ -49,6 +49,8 @@ def create_shop_for_owner(user_id: int, data: dict):
                     data.get("max_daily_tokens"),
                     data.get("is_queue_open"),
                     Jsonb(operating_hours) if operating_hours is not None else None,
+                    data.get("latitude"),
+                    data.get("longitude"),
                 ),
             )
 
