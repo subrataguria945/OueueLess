@@ -2,15 +2,7 @@
 import psycopg
 from psycopg.rows import dict_row
 import os 
-
-def get_connection():
-    return psycopg.connect(
-        host=os.getenv("HOST"),
-        dbname=os.getenv("DATABASE"),
-        user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD"),
-        port=os.getenv("DB_PORT", "5432"),
-    )
+from Library.Database.pool import get_connection
 
 
 def get_all_shop_details(admin_id):

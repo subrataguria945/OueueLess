@@ -1,7 +1,8 @@
 import psycopg
 import os
-from dotenv import load_dotenv
-load_dotenv() 
+from psycopg import sql
+from psycopg.rows import dict_row
+from Library.Database.pool import get_connection
 
 
 
@@ -56,61 +57,54 @@ def update_user_indb(user_id, fullname, phone, profile_image , address):
             con.close()
 
 def join_queue_indb(user_id, shop_id, service_id):
-    con = None
-
     try:
-        con = get_connection()
-
-        with con.cursor() as cur:
-            cur.execute(
-                
-                 "CALL public.sp_join_queue(%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
-                (user_id, shop_id, service_id),
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "CALL public.sp_join_queue(%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
+                    (user_id, shop_id, service_id),
                 )
 
-            result = cur.fetchone()
+                result = cur.fetchone()
 
-            if not result:
+                if not result:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database"
+                    }
+
+                (
+                    token_id,
+                    token_number,
+                    queue_position,
+                    estimated_wait_minutes,
+                    status_code,
+                    status_message
+                ) = result
+
+                if status_code == "SUCCESS":
+                    con.commit()
+
+                    return {
+                        "status": 200,
+                        "token_id": token_id,
+                        "token_number": token_number,
+                        "queue_position": queue_position,
+                        "estimated_wait_minutes": estimated_wait_minutes,
+                        "message": status_message
+                    }
+
                 con.rollback()
-                return {
-                    "status": 500,
-                    "error": "NO_RESPONSE",
-                    "message": "No response received from database"
-                }
-
-            (
-                token_id,
-                token_number,
-                queue_position,
-                estimated_wait_minutes,
-                status_code,
-                status_message
-            ) = result
-
-            if status_code == "SUCCESS":
-                con.commit()
 
                 return {
-                    "status": 200,
-                    "token_id": token_id,
-                    "token_number": token_number,
-                    "queue_position": queue_position,
-                    "estimated_wait_minutes": estimated_wait_minutes,
+                    "status": 400,
+                    "error": status_code,
                     "message": status_message
                 }
 
-            con.rollback()
-
-            return {
-                "status": 400,
-                "error": status_code,
-                "message": status_message
-            }
-
     except Exception as e:
-        if con:
-            con.rollback()
-
         print("Join Queue DB Error:", e)
 
         return {
@@ -119,6 +113,55 @@ def join_queue_indb(user_id, shop_id, service_id):
             "message": str(e)
         }
 
-    finally:
-        if con:
-            con.close()
+def get_user_tokens_indb(
+    user_id,
+    status,
+    limit,
+    cursor_group,
+    cursor_date,
+    cursor_token_number,
+    cursor_issue_time,
+    cursor_token_id,
+):
+    cursor_name = "user_tokens_cursor"
+
+    try:
+        with get_connection() as con:
+            with con.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_user_tokens(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    """,
+                    (
+                        user_id,
+                        status,
+                        limit,
+                        cursor_group,
+                        cursor_date,
+                        cursor_token_number,
+                        cursor_issue_time,
+                        cursor_token_id,
+                        cursor_name,
+                    ),
+                )
+
+                cur.fetchone()
+
+                cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(
+                        sql.Identifier(cursor_name)
+                    )
+                )
+
+                return {
+                    "status": 200,
+                    "data": cur.fetchall(),
+                }
+
+    except psycopg.Error as exc:
+        return {
+            "status": 500,
+            "error": str(exc),
+        }

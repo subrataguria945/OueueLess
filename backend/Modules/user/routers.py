@@ -1,9 +1,30 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from Library.Security.gatekeeper import require_active_user
 from .models import UpdateUserRequest, JoinQueueRequest
-from .utility import update_user as update_user_details, join_queue
+from .utility import update_user as update_user_details, join_queue,get_user_tokens as fetch_user_tokens
+from datetime import date, datetime
+
+
+def parse_optional_date(value: str | None) -> date | None:
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor_date") from exc
+
+
+def parse_optional_datetime(value: str | None) -> datetime | None:
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor_issue_time") from exc
+
 
 router = APIRouter()
+tokens_router = APIRouter()
 
 # Update profile of currently logged-in user
 @router.put("/update")
@@ -23,5 +44,33 @@ def customer_join_queue(
     payload["user_id"] = user_id
 
     response = join_queue(payload)
+
+    return response
+
+
+# User Tokens Router
+@tokens_router.get("/tokens")
+def get_user_tokens_route(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor_group: int | None = Query(default=None, ge=0, le=1),
+    cursor_date: str | None = Query(default=None),
+    cursor_token_number: int | None = Query(default=None),
+    cursor_issue_time: str | None = Query(default=None),
+    cursor_token_id: int | None = Query(default=None),
+    user_id: int = Depends(require_active_user),
+):
+    response = fetch_user_tokens(
+        {
+            "user_id": user_id,
+            "status": status,
+            "limit": limit,
+            "cursor_group": cursor_group,
+            "cursor_date": parse_optional_date(cursor_date),
+            "cursor_token_number": cursor_token_number,
+            "cursor_issue_time": parse_optional_datetime(cursor_issue_time),
+            "cursor_token_id": cursor_token_id,
+        }
+    )
 
     return response

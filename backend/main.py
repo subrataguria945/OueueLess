@@ -1,6 +1,6 @@
 from dotenv import load_dotenv
 from Modules.authentication.routers import router as auth_router
-from Modules.user.routers import router as user_router
+from Modules.user.routers import router as user_router,tokens_router
 from Modules.owner.routers import router as owner_router
 from Modules.admin.routers import router as admin_router
 from Modules.DashboardStats.routers import router as dashboard_router
@@ -40,3 +40,5 @@ app.include_router(dashboard_router, prefix="/dashboard", tags=["Dashboard"])
 app.include_router(shop_router, prefix="/shop", tags=["Shop"])
 
 app.include_router(admin_router, prefix="/admin", tags=["Admin"])
+
+app.include_router(tokens_router, prefix="/users", tags=["Users"])

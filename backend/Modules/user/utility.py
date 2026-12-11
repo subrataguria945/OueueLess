@@ -1,4 +1,4 @@
-from .database import update_user_indb, join_queue_indb
+from .database import update_user_indb, join_queue_indb,get_user_tokens_indb
 
 # Process user profile update
 def update_user(input:dict):
@@ -47,4 +47,60 @@ def join_queue(input: dict):
         "status": "failed",
         "error": response.get("error"),
         "message": response.get("message")
+    }
+
+
+def get_user_tokens(input: dict):
+    response = get_user_tokens_indb(
+        input["user_id"],
+        input.get("status"),
+        input["limit"],
+        input.get("cursor_group"),
+        input.get("cursor_date"),
+        input.get("cursor_token_number"),
+        input.get("cursor_issue_time"),
+        input.get("cursor_token_id"),
+    )
+
+    if response.get("status") != 200:
+        return {
+            "status": "failed",
+            "error": response.get("error"),
+        }
+
+    rows = response["data"]
+
+    if not rows:
+        return {
+            "status": "success",
+            "data": {
+                "tokens": [],
+                "pagination": {
+                    "has_more": False,
+                    "next_cursor": None,
+                },
+            },
+        }
+
+    last = rows[-1]
+    next_cursor = None
+
+    if last["has_more"]:
+        next_cursor = {
+            "cursor_group": last["next_cursor_group"],
+            "cursor_date": last["next_cursor_date"],
+            "cursor_token_number": last["next_cursor_token_number"],
+            "cursor_issue_time": last["next_cursor_issue_time"],
+            "cursor_token_id": last["next_cursor_token_id"],
+        }
+
+    return {
+        "status": "success",
+        "data": {
+            "tokens": rows,
+            "pagination": {
+                "has_more": last["has_more"],
+                "next_cursor": next_cursor,
+            },
+        },
     }
