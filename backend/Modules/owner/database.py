@@ -51,11 +51,36 @@ def delete_owner_indb(admin_user_id, owner_id):
 
 
 # Fetch shop details for an owner
-def get_shops_details_from_db(owner_id: int, user_id: int):
+def get_shops_details_from_db(
+    owner_id: int,
+    user_id: int,
+    limit: int | None,
+    offset: int
+):
     with get_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
+
+            # Fetch paginated shop details
             cur.execute(
-                "SELECT * FROM public.sp_get_owner_shops_by_ids(%s, %s)",
-                (owner_id, user_id),
+                """
+                SELECT *
+                FROM public.sp_get_owner_shops_by_ids(%s, %s, %s, %s)
+                """,
+                (owner_id, user_id, limit, offset)
             )
-            return cur.fetchall()
+            shops = cur.fetchall()
+
+            # Fetch total shop count
+            cur.execute(
+                """
+                SELECT public.sp_get_owner_shops_count(%s, %s) AS total_records
+                """,
+                (owner_id, user_id)
+            )
+
+            total_records = cur.fetchone()["total_records"]
+
+            return {
+                "shops": shops,
+                "total_records": total_records
+            }
