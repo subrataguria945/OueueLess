@@ -417,3 +417,61 @@ def get_counters_by_shop_id_indb(shop_id: int, user_id: int):
             "error": "DATABASE_ERROR",
             "message": str(e),
         }
+
+
+def update_counter_assignment_indb(
+    user_id: int,
+    shop_id: int,
+    counter_id: int,
+    action: str,
+    staff_id: int | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.update_counter_assignment(%s, %s, %s, %s, %s);",
+                    (user_id, shop_id, counter_id, action, staff_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Counter not found",
+                    }
+
+                con.commit()
+                return {
+                    "status": 200,
+                    "message": "Counter updated successfully",
+                    "data": result[0],
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        if "already occupied" in msg.lower():
+            return {
+                "status": 409,
+                "error": "CONFLICT",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Update Counter Assignment DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }

@@ -6,7 +6,8 @@ from .database import (
     get_shop_by_id_indb,
     get_open_shops,
     get_tokens_by_shop_id_indb,
-    get_counters_by_shop_id_indb
+    get_counters_by_shop_id_indb,
+    update_counter_assignment_indb
 )
 
 
@@ -40,3 +41,15 @@ def get_tokens_by_shop_id(shop_id: int, user_id: int, from_date: str | None, to_
 
 def get_counters_by_shop_id(shop_id: int, user_id: int):
     return get_counters_by_shop_id_indb(shop_id, user_id)
+
+
+def update_counter_assignment(
+    user_id: int,
+    shop_id: int,
+    counter_id: int,
+    action: str,
+    staff_id: int | None = None,
+):
+    return update_counter_assignment_indb(
+        user_id, shop_id, counter_id, action, staff_id
+    )
