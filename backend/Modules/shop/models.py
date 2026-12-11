@@ -99,3 +99,7 @@ class ActiveShop(BaseModel):
 class UpdateCounterRequest(BaseModel):
     action: Literal["JOIN", "LEAVE", "ASSIGN", "OPEN", "CLOSE"]
     staff_id: int | None = Field(default=None, gt=0)
+
+
+class CallNextTokenRequest(BaseModel):
+    counter_id: int | None = Field(default=None, gt=0)
