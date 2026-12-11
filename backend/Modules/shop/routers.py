@@ -1,9 +1,25 @@
 from datetime import date
-from fastapi import APIRouter, Path, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Body, Path, Depends, HTTPException, status, Query
 
 from Library.Security.gatekeeper import require_active_user
-from .models import CreateShopRequest, UpdateShopRequest
-from .utility import create_shop, delete_shop, update_shop, get_active_shops, get_shop_by_id, search_open_shops, get_tokens_by_shop_id , get_counters_by_shop_id
+from .models import (
+    CreateShopRequest,
+    UpdateShopRequest,
+    UpdateCounterRequest,
+    CallNextTokenRequest,
+)
+from .utility import (
+    create_shop,
+    delete_shop,
+    update_shop,
+    get_active_shops,
+    get_shop_by_id,
+    search_open_shops,
+    get_tokens_by_shop_id,
+    get_counters_by_shop_id,
+    update_counter_assignment,
+    call_next_token,
+)
 
 router = APIRouter()
 
@@ -281,6 +297,77 @@ def get_counters_by_shop_id_route(shop_id: int = Path(..., gt=0), user_id: int =
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=response.get("message", "Internal server error")
+        )
+
+    return response
+
+
+@router.patch("/{shop_id}/counters/{counter_id}")
+def update_counter_assignment_route(
+    data: UpdateCounterRequest,
+    shop_id: int = Path(..., gt=0),
+    counter_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_counter_assignment(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_id=counter_id,
+        action=data.action,
+        staff_id=data.staff_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Counter not found"),
+        )
+    if response.get("status") == 409:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=response.get("message", "Counter is already occupied"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.post("/{shop_id}/tokens/call-next")
+def call_next_token_route(
+    shop_id: int = Path(..., gt=0),
+    data: CallNextTokenRequest | None = Body(default=None),
+    user_id: int = Depends(require_active_user),
+):
+    counter_id = data.counter_id if data else None
+    response = call_next_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_id=counter_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop or counter not found"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
         )
 
     return response

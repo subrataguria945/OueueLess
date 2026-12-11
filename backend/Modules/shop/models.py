@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -93,3 +94,12 @@ class ActiveShop(BaseModel):
     is_queue_open: bool
     max_daily_tokens: int | None = None
     operating_hours: dict | None = None
+
+
+class UpdateCounterRequest(BaseModel):
+    action: Literal["JOIN", "LEAVE", "ASSIGN", "OPEN", "CLOSE"]
+    staff_id: int | None = Field(default=None, gt=0)
+
+
+class CallNextTokenRequest(BaseModel):
+    counter_id: int | None = Field(default=None, gt=0)
