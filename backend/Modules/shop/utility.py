@@ -5,6 +5,7 @@ from .database import (
     get_active_shops_by_pincode,
     get_shop_by_id_indb,
     get_open_shops,
+    get_tokens_by_shop_id_indb
 )
 
 
@@ -32,3 +33,6 @@ def get_shop_by_id(shop_id: int):
 
 def search_open_shops(location: str | None, search: str | None):
     return get_open_shops(location, search)
+
+def get_tokens_by_shop_id(shop_id: int, user_id: int, from_date: str | None, to_date: str | None):
+    return get_tokens_by_shop_id_indb(shop_id, user_id, from_date, to_date)
