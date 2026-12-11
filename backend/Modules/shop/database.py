@@ -372,3 +372,48 @@ def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=No
             "message": str(e),
         }
     
+
+def get_counters_by_shop_id_indb(shop_id: int, user_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.get_counters_by_shop_id(%s, %s);",
+                    (user_id, shop_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found",
+                    }
+
+                counters_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Counters data retrieved successfully",
+                    "data": counters_data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "Shop not found" in msg:
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Get Counters By Shop ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
