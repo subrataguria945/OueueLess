@@ -3,7 +3,7 @@ from fastapi import APIRouter, Path, Depends, HTTPException, status, Query
 
 from Library.Security.gatekeeper import require_active_user
 from .models import CreateShopRequest, UpdateShopRequest
-from .utility import create_shop, delete_shop, update_shop, get_active_shops, get_shop_by_id, search_open_shops, get_tokens_by_shop_id
+from .utility import create_shop, delete_shop, update_shop, get_active_shops, get_shop_by_id, search_open_shops, get_tokens_by_shop_id , get_counters_by_shop_id
 
 router = APIRouter()
 
@@ -259,6 +259,28 @@ def get_tokens_by_shop_id_route(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+@router.get("/{shop_id}/counters")
+def get_counters_by_shop_id_route(shop_id: int = Path(..., gt=0), user_id: int = Depends(require_active_user)):
+    response = get_counters_by_shop_id(shop_id, user_id)
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop not found")
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request")
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error")
         )
 
     return response
