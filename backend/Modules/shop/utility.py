@@ -7,7 +7,8 @@ from .database import (
     get_open_shops,
     get_tokens_by_shop_id_indb,
     get_counters_by_shop_id_indb,
-    update_counter_assignment_indb
+    update_counter_assignment_indb,
+    call_next_token_indb
 )
 
 
@@ -53,3 +54,11 @@ def update_counter_assignment(
     return update_counter_assignment_indb(
         user_id, shop_id, counter_id, action, staff_id
     )
+
+
+def call_next_token(
+    user_id: int,
+    shop_id: int,
+    counter_id: int | None = None,
+):
+    return call_next_token_indb(user_id, shop_id, counter_id)

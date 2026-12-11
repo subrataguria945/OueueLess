@@ -475,3 +475,55 @@ def update_counter_assignment_indb(
             "error": "DATABASE_ERROR",
             "message": str(e),
         }
+
+
+def call_next_token_indb(user_id: int, shop_id: int, counter_id: int | None = None):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.call_next_token(%s, %s, %s);",
+                    (user_id, shop_id, counter_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                data = result[0]
+                msg = (
+                    "Next token called successfully"
+                    if data.get("has_next")
+                    else "No waiting tokens in queue"
+                )
+                return {
+                    "status": 200,
+                    "message": msg,
+                    "data": data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Call Next Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }

@@ -25,21 +25,25 @@ def login_user(input : dict ):
         refresh_token = generate_refresh_token(response.get("data").get("user_id"),email)
         print(response.get("data").get("user_id"))
         update_refresh_token_indb(response.get("data").get("user_id"),refresh_token)
-        return {
+        data = response.get("data")
+        result = {
             "status" : "success",
-            "user_id": response.get("data").get("user_id"),
-            "user_role": response.get("data").get("user_role"),
-            "fullname": response.get("data").get("full_name"),
-            "email": response.get("data").get("email"),
-            "phone": response.get("data").get("phone"),
-            "profile_image": response.get("data").get("profile_image"),
-            "address": response.get("data").get("address"),
-            "joined_date": response.get("data").get("joined_date"),
+            "user_id": data.get("user_id"),
+            "user_role": data.get("user_role"),
+            "fullname": data.get("full_name"),
+            "email": data.get("email"),
+            "phone": data.get("phone"),
+            "profile_image": data.get("profile_image"),
+            "address": data.get("address"),
+            "joined_date": data.get("joined_date"),
             "message": response.get("message"),
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type" : "bearer"
         }
+        if data.get("staff_info") is not None:
+            result["staff_info"] = data.get("staff_info")
+        return result
     else:
         return {
             "status" : "Login Failed",
