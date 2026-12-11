@@ -40,7 +40,8 @@ class CreateShopRequest(BaseModel):
     max_daily_tokens: int | None = Field(default=None, gt=0)
     is_queue_open: bool
     operating_hours: OperatingHours | None = None
-
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
 
 class UpdateShopRequest(BaseModel):
     shop_name: str | None = None
