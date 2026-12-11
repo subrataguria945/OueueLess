@@ -7,8 +7,7 @@ class DeleteOwnerRequest(BaseModel):
     user_id : int
     owner_id: int
 
-class GetShops(BaseModel):
-    owner_id : int
+
 
 class ShopDetails(BaseModel):
     shop_id: int

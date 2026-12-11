@@ -303,3 +303,70 @@ def get_open_shops(location: str | None, search: str | None) -> list[dict]:
             )
 
             return [dict(zip(columns, row)) for row in rows]
+
+def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=None):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT o.ownerid
+                    FROM public.owners o
+                    JOIN public.users u ON u.userid = o.userid
+                    WHERE u.userid = %s
+                      AND u.roleid = 2
+                      AND u.status = TRUE
+                    """,
+                    (user_id,),
+                )
+                owner_row = cur.fetchone()
+                if owner_row is None or owner_row[0] is None:
+                    return {
+                        "status": 403,
+                        "error": "FORBIDDEN",
+                        "message": "An active owner account is required to view shop tokens.",
+                    }
+
+                owner_id = owner_row[0]
+
+                cur.execute(
+                    "SELECT public.get_shop_token_details(%s, %s, %s, %s);",
+                    (owner_id, shop_id, from_date, to_date),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found",
+                    }
+
+                tokens_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Tokens data retrieved successfully",
+                    "data": tokens_data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "Shop not found" in msg:
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Get Tokens By Shop ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+    
