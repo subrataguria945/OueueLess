@@ -38,6 +38,31 @@ def validate_login_indb(email, password):
                                 if hasattr(joined_date, "isoformat")
                                 else str(joined_date) if joined_date else None
                             )
+                            staff_info = None
+                            if str(user_role or "").strip().lower() == "staff":
+                                cur.execute(
+                                    """
+                                    SELECT sd.staff_id, sd.shop_id, s.shopname, c.counter_id, c.counter_name
+                                    FROM public.staff_details AS sd
+                                    JOIN public.shops AS s ON s.shopid = sd.shop_id
+                                    LEFT JOIN public.counters AS c
+                                        ON c.shop_id = sd.shop_id AND c.current_staff_id = sd.staff_id
+                                    WHERE sd.user_id = %s
+                                      AND sd.is_active = TRUE
+                                    LIMIT 1;
+                                    """,
+                                    (user_id,),
+                                )
+                                staff_row = cur.fetchone()
+                                if staff_row:
+                                    staff_info = {
+                                        "staff_id": staff_row[0],
+                                        "shop_id": staff_row[1],
+                                        "shop_name": staff_row[2],
+                                        "current_counter_id": staff_row[3],
+                                        "current_counter_name": staff_row[4],
+                                    }
+
                             return {
                                 "status": 200,
                                 "message": status_message,
@@ -50,6 +75,7 @@ def validate_login_indb(email, password):
                                     "profile_image": profile_image,
                                     "address": address,
                                     "joined_date": formatted_joined_date,
+                                    "staff_info": staff_info,
                                 }
                             }
                         else:
