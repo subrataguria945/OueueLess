@@ -646,3 +646,92 @@ def issue_walkin_token_indb(
             "error": "DATABASE_ERROR",
             "message": str(e),
         }
+
+
+
+def add_shop_service_indb(
+    user_id: int,
+    shop_id: int,
+    service_name: str,
+    estimated_time_min: int,
+    price: float,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_service(
+                        %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        service_name,
+                        estimated_time_min,
+                        price,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                service_id, status_code, status_message = result
+
+                if status_code == 1:
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "service_id": service_id,
+                            "shop_id": shop_id,
+                            "service_name": service_name,
+                            "estimated_time_min": estimated_time_min,
+                            "price": price,
+                        },
+                    }
+
+                if status_message == "An active owner account is required.":
+                    return {
+                        "status": 403,
+                        "error": "FORBIDDEN",
+                        "message": status_message,
+                    }
+
+                if status_message == "Shop does not exist or does not belong to this owner.":
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": status_message,
+                    }
+
+                if status_message == "Service already exists in this shop.":
+                    return {
+                        "status": 409,
+                        "error": "CONFLICT",
+                        "message": status_message,
+                    }
+
+                return {
+                    "status": 400,
+                    "error": "BAD_REQUEST",
+                    "message": status_message,
+                }
+
+    except Exception as e:
+        print("Add Shop Service DB Error:", e)
+
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to create service.",
+        }

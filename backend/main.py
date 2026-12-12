@@ -3,7 +3,7 @@ from dotenv import load_dotenv
 from Modules.authentication.routers import router as auth_router
 from Modules.user.routers import router as user_router
 from Modules.owner.routers import router as owner_router
-from Modules.admin.routers import router as admin_router
+from Modules.Admin.routers import router as admin_router
 from Modules.shop.routers import router as shop_router
 
 load_dotenv()

@@ -1,4 +1,5 @@
 from typing import Literal
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -119,3 +120,8 @@ class WalkinTokenRequest(BaseModel):
     guest_name: str = Field(..., min_length=2, max_length=100)
     guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
     is_priority: bool = False
+
+class CreateServiceRequest(BaseModel):
+    service_name: str
+    estimated_time_min: int = Field(default=15, gt=0)
+    price: Decimal = Field(default=Decimal("0.00"), ge=0)
