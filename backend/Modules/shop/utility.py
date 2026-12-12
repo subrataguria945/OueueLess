@@ -10,7 +10,9 @@ from .database import (
     update_counter_assignment_indb,
     call_next_token_indb,
     manage_shop_token_indb,
-    issue_walkin_token_indb
+    issue_walkin_token_indb,
+    add_shop_service_indb,
+    update_shop_service_indb,
 )
 
 
@@ -88,4 +90,40 @@ def issue_walkin_token(
 ):
     return issue_walkin_token_indb(
         user_id, shop_id, service_id, guest_name, guest_phone, is_priority
+    )
+
+
+def add_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_name: str,
+    estimated_time_min: int,
+    price: float,
+):
+    return add_shop_service_indb(
+        user_id,
+        shop_id,
+        service_name,
+        estimated_time_min,
+        price,
+    )
+
+
+def update_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str | None = None,
+    estimated_time_min: int | None = None,
+    price=None,
+    is_active: bool | None = None,
+):
+    return update_shop_service_indb(
+        user_id,
+        shop_id,
+        service_id,
+        service_name,
+        estimated_time_min,
+        price,
+        is_active,
     )

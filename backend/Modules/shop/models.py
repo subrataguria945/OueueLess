@@ -1,5 +1,6 @@
+from decimal import Decimal
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class OperatingDay(BaseModel):
@@ -119,3 +120,34 @@ class WalkinTokenRequest(BaseModel):
     guest_name: str = Field(..., min_length=2, max_length=100)
     guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
     is_priority: bool = False
+
+
+class CreateServiceRequest(BaseModel):
+    service_name: str
+    estimated_time_min: int = Field(default=15, gt=0)
+    price: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+
+class UpdateServiceRequest(BaseModel):
+    service_name: str | None = None
+    estimated_time_min: int | None = Field(default=None, gt=0)
+    price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [
+                self.service_name,
+                self.estimated_time_min,
+                self.price,
+                self.is_active,
+            ]
+        ):
+            raise ValueError("At least one field is required to update.")
+
+        if self.service_name is not None and not self.service_name.strip():
+            raise ValueError("Service name cannot be empty.")
+
+        return self
