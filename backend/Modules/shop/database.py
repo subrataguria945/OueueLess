@@ -313,29 +313,8 @@ def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=No
         with get_connection() as con:
             with con.cursor() as cur:
                 cur.execute(
-                    """
-                    SELECT o.ownerid
-                    FROM public.owners o
-                    JOIN public.users u ON u.userid = o.userid
-                    WHERE u.userid = %s
-                      AND u.roleid = 2
-                      AND u.status = TRUE
-                    """,
-                    (user_id,),
-                )
-                owner_row = cur.fetchone()
-                if owner_row is None or owner_row[0] is None:
-                    return {
-                        "status": 403,
-                        "error": "FORBIDDEN",
-                        "message": "An active owner account is required to view shop tokens.",
-                    }
-
-                owner_id = owner_row[0]
-
-                cur.execute(
-                    "SELECT public.get_shop_token_details(%s, %s, %s, %s);",
-                    (owner_id, shop_id, from_date, to_date),
+                    "SELECT public.get_shop_tokens_for_user(%s, %s, %s, %s);",
+                    (user_id, shop_id, from_date, to_date),
                 )
                 result = cur.fetchone()
                 if not result or result[0] is None:
@@ -355,6 +334,12 @@ def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=No
 
     except psycopg.errors.RaiseException as e:
         msg = str(e).split("\n")[0].strip()
+        if "Forbidden:" in msg:
+            return {
+                "status": 403,
+                "error": "FORBIDDEN",
+                "message": msg.removeprefix("Forbidden:").strip(),
+            }
         if "Shop not found" in msg:
             return {
                 "status": 404,
