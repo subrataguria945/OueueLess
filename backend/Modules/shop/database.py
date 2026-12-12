@@ -1051,3 +1051,57 @@ def update_shop_staff_indb(
             "error": "DATABASE_ERROR",
             "message": "Unable to update staff.",
         }
+
+
+def get_shop_services_indb(shop_id: int, include_inactive: bool = False):
+    cursor_name = "shop_services_cursor"
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_shop_services(
+                        %s, %s, %s, NULL, NULL
+                    );
+                    """,
+                    (shop_id, include_inactive, cursor_name),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                _, status_code, status_message = result
+
+                if status_code != 200:
+                    return {
+                        "status": status_code,
+                        "error": "NOT_FOUND" if status_code == 404 else "FETCH_FAILED",
+                        "message": status_message,
+                    }
+
+            with con.cursor(row_factory=dict_row) as dict_cur:
+                dict_cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(sql.Identifier(cursor_name))
+                )
+                services = dict_cur.fetchall()
+                dict_cur.execute(
+                    sql.SQL("CLOSE {}").format(sql.Identifier(cursor_name))
+                )
+
+            return {
+                "status": 200,
+                "message": status_message,
+                "data": services,
+            }
+
+    except psycopg.Error as e:
+        print("Get Shop Services DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop services.",
+        }

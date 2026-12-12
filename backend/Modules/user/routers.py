@@ -10,6 +10,7 @@ from .utility import (
     get_user_tokens as fetch_user_tokens,
     cancel_user_token as cancel_token,
     get_user_profile,
+    get_user_token_by_id as fetch_user_token_by_id,
 )
 
 
@@ -113,6 +114,20 @@ def get_user_tokens_route(
         raise HTTPException(
             status_code=response.get("status_code", 500),
             detail=response.get("error", "Failed to fetch user tokens"),
+        )
+    return response
+
+
+@router.get("/tokens/{token_id}")
+def get_user_token_by_id_route(
+    token_id: int = Path(ge=1),
+    user_id: int = Depends(require_active_user),
+):
+    response = fetch_user_token_by_id(user_id=user_id, token_id=token_id)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 404),
+            detail=response.get("message") or response.get("error") or "Token not found",
         )
     return response
 

@@ -17,6 +17,7 @@ from .database import (
     add_shop_staff_indb,
     get_shop_staff_indb,
     update_shop_staff_indb,
+    get_shop_services_indb,
 )
 
 
@@ -185,3 +186,7 @@ def update_shop_staff(
         salary,
         is_active,
     )
+
+
+def get_shop_services(shop_id: int, include_inactive: bool = False):
+    return get_shop_services_indb(shop_id, include_inactive)
