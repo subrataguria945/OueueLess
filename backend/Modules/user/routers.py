@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query,Path
 from Library.Security.gatekeeper import require_active_user
 from .models import UpdateUserRequest, JoinQueueRequest
-from .utility import update_user as update_user_details, join_queue,get_user_tokens as fetch_user_tokens
+from .utility import update_user as update_user_details, join_queue,get_user_tokens as fetch_user_tokens,cancel_user_token as cancel_token
 from datetime import date, datetime
 
 
@@ -74,3 +74,16 @@ def get_user_tokens_route(
     )
 
     return response
+
+#
+@tokens_router.delete("/tokens/{token_id}")
+def cancel_user_token_route(
+    token_id: int = Path(ge=1),
+    user_id: int = Depends(require_active_user),
+):
+    return cancel_token(
+        {
+            "user_id": user_id,
+            "token_id": token_id,
+        }
+    )

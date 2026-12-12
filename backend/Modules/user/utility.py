@@ -1,4 +1,4 @@
-from .database import update_user_indb, join_queue_indb,get_user_tokens_indb
+from .database import update_user_indb, join_queue_indb,get_user_tokens_indb,cancel_user_token_indb
 
 # Process user profile update
 def update_user(input:dict):
@@ -103,4 +103,22 @@ def get_user_tokens(input: dict):
                 "next_cursor": next_cursor,
             },
         },
+    }
+
+def cancel_user_token(input: dict):
+    response = cancel_user_token_indb(
+        input["user_id"],
+        input["token_id"],
+    )
+
+    if response.get("status") == 200:
+        return {
+            "status": "success",
+            "message": response.get("message"),
+        }
+
+    return {
+        "status": "failed",
+        "error": response.get("error"),
+        "message": response.get("message"),
     }

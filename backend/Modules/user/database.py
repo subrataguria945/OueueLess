@@ -165,3 +165,49 @@ def get_user_tokens_indb(
             "status": 500,
             "error": str(exc),
         }
+
+def cancel_user_token_indb(user_id, token_id):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_cancel_user_token(
+                        %s, %s, NULL, NULL
+                    )
+                    """,
+                    (user_id, token_id),
+                )
+
+                result = cur.fetchone()
+
+                if not result:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response from database",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 1:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": 400,
+                    "error": status_code,
+                    "message": status_message,
+                }
+
+    except psycopg.Error as exc:
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(exc),
+        }
