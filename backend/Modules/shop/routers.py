@@ -11,6 +11,7 @@ from .models import (
     WalkinTokenRequest,
     CreateServiceRequest,
     UpdateServiceRequest,
+     AddStaffRequest,
 )
 from .utility import (
     create_shop,
@@ -28,6 +29,7 @@ from .utility import (
     add_shop_service,
     update_shop_service,
     deactivate_shop_service,
+    add_shop_staff,
 )
 
 router = APIRouter()
@@ -550,4 +552,33 @@ def deactivate_shop_service_route(
     return {
         "status": "success",
         "message": response["message"],
+    }
+
+@router.post("/{shop_id}/staff", status_code=status.HTTP_201_CREATED)
+def add_shop_staff_route(
+    data: AddStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = add_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_user_id=data.staff_user_id,
+        role_id=data.role_id,
+        salary=data.salary,
+    )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail={
+                "error": response.get("error"),
+                "message": response.get("message"),
+            },
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
     }

@@ -14,6 +14,8 @@ from .database import (
     add_shop_service_indb,
     update_shop_service_indb,
     deactivate_shop_service_indb,
+    add_shop_staff_indb,
+   
 ) 
 
 
@@ -133,4 +135,19 @@ def deactivate_shop_service(
         user_id,
         shop_id,
         service_id,
+    )
+
+def add_shop_staff(
+        owner_user_id: int,
+        shop_id:int,
+        staff_user_id:int,
+        role_id:int,
+        salary,
+):
+    return add_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_user_id,
+        role_id,
+        salary,
     )

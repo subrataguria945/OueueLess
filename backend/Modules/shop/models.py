@@ -149,3 +149,8 @@ class UpdateServiceRequest(BaseModel):
             raise ValueError("Service name cannot be empty.")
 
         return self
+    
+class AddStaffRequest(BaseModel):
+    staff_user_id: int = Field(..., gt=0)
+    role_id: int = Field(..., gt=0)
+    salary: Decimal = Field(default=Decimal("0.00"), ge=0)    

@@ -864,3 +864,81 @@ def deactivate_shop_service_indb(
             "message": "Unable to deactivate service.",
         }
 
+def add_shop_staff_indb(
+    owner_user_id: int,
+    shop_id: int,
+    staff_user_id: int,
+    role_id: int,
+    salary,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_staff(
+                        %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        owner_user_id,
+                        shop_id,
+                        staff_user_id,
+                        role_id,
+                        salary,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                staff_id, status_code, status_message = result
+
+                if status_code == 1:
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "staff_id": staff_id,
+                            "user_id": staff_user_id,
+                            "shop_id": shop_id,
+                            "role_id": role_id,
+                            "salary": salary,
+                        },
+                    }
+
+                error_mapping = {
+                    "Active owner account required.": (403, "FORBIDDEN"),
+                    "Shop not found or does not belong to this owner.": (404, "NOT_FOUND"),
+                    "Valid active staff user not found.": (404, "STAFF_NOT_FOUND"),
+                    "Invalid staff role.": (400, "INVALID_ROLE"),
+                    "Salary cannot be negative or NULL.": (400, "INVALID_SALARY"),
+                    "Staff already assigned to this shop.": (409, "CONFLICT"),
+                }
+
+                http_status, error_code = error_mapping.get(
+                    status_message,
+                    (400, "BAD_REQUEST"),
+                )
+
+                return {
+                    "status": http_status,
+                    "error": error_code,
+                    "message": status_message,
+                }
+
+    except Exception as e:
+        print("Add Shop Staff DB Error:", e)
+
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to add staff.",
+        }
