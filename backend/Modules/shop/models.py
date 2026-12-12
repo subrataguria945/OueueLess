@@ -103,3 +103,15 @@ class UpdateCounterRequest(BaseModel):
 
 class CallNextTokenRequest(BaseModel):
     counter_id: int | None = Field(default=None, gt=0)
+
+
+class ManageTokenRequest(BaseModel):
+    action: Literal["COMPLETE", "RECALL", "HOLD", "SKIP", "SERVE", "CANCEL"]
+    counter_id: int | None = Field(default=None, gt=0)
+
+
+class WalkinTokenRequest(BaseModel):
+    service_id: int = Field(..., gt=0)
+    guest_name: str = Field(..., min_length=2, max_length=100)
+    guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
+    is_priority: bool = False
