@@ -7,6 +7,8 @@ from .models import (
     UpdateShopRequest,
     UpdateCounterRequest,
     CallNextTokenRequest,
+    ManageTokenRequest,
+    WalkinTokenRequest,
 )
 from .utility import (
     create_shop,
@@ -19,6 +21,8 @@ from .utility import (
     get_counters_by_shop_id,
     update_counter_assignment,
     call_next_token,
+    manage_shop_token,
+    issue_walkin_token,
 )
 
 router = APIRouter()
@@ -247,6 +251,45 @@ def get_shop_by_id_route(shop_id: int = Path(..., gt=0), user_id: int = Depends(
     return response
 
 
+@router.post("/{shop_id}/tokens", status_code=status.HTTP_201_CREATED)
+def issue_walkin_token_route(
+    data: WalkinTokenRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = issue_walkin_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=data.service_id,
+        guest_name=data.guest_name,
+        guest_phone=data.guest_phone,
+        is_priority=data.is_priority,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop or service not found"),
+        )
+    if response.get("status") == 409:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=response.get("message", "Conflict"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
 @router.get("/{shop_id}/tokens")
 def get_tokens_by_shop_id_route(
     shop_id: int = Path(..., gt=0),
@@ -358,6 +401,40 @@ def call_next_token_route(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=response.get("message", "Shop or counter not found"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.patch("/{shop_id}/tokens/{token_id}")
+def manage_shop_token_route(
+    data: ManageTokenRequest,
+    shop_id: int = Path(..., gt=0),
+    token_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = manage_shop_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        token_id=token_id,
+        action=data.action,
+        counter_id=data.counter_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Token or shop not found"),
         )
     if response.get("status") == 400:
         raise HTTPException(

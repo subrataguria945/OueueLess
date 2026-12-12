@@ -8,7 +8,9 @@ from .database import (
     get_tokens_by_shop_id_indb,
     get_counters_by_shop_id_indb,
     update_counter_assignment_indb,
-    call_next_token_indb
+    call_next_token_indb,
+    manage_shop_token_indb,
+    issue_walkin_token_indb
 )
 
 
@@ -62,3 +64,28 @@ def call_next_token(
     counter_id: int | None = None,
 ):
     return call_next_token_indb(user_id, shop_id, counter_id)
+
+
+def manage_shop_token(
+    user_id: int,
+    shop_id: int,
+    token_id: int,
+    action: str,
+    counter_id: int | None = None,
+):
+    return manage_shop_token_indb(
+        user_id, shop_id, token_id, action, counter_id
+    )
+
+
+def issue_walkin_token(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    guest_name: str,
+    guest_phone: str | None = None,
+    is_priority: bool = False,
+):
+    return issue_walkin_token_indb(
+        user_id, shop_id, service_id, guest_name, guest_phone, is_priority
+    )
