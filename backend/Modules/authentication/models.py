@@ -1,4 +1,5 @@
 from pydantic import BaseModel , EmailStr 
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 
 
@@ -14,9 +15,9 @@ class UserRegisterGoogle(BaseModel):
 
 
 class VerifyRegistrationOTP(BaseModel):
-    signup_token : str
-    otp : str   
-    password : str 
+    signup_token: str
+    otp: str
+    password: str = Field(..., min_length=8)
 
 class InitiateUserRegister(BaseModel):
     fullname : str
@@ -25,14 +26,14 @@ class InitiateUserRegister(BaseModel):
 
   
 class ChangePassword(BaseModel):
-    email : EmailStr | None = None
-    oldpassword : str
-    newpassword : str
+    email: EmailStr | None = None
+    oldpassword: str
+    newpassword: str = Field(..., min_length=8)
 
 class ResetPassword(BaseModel):
-    reset_token  : str
-    newpassword : str
-    confirm_password : str
+    reset_token: str
+    newpassword: str = Field(..., min_length=8)
+    confirm_password: str = Field(..., min_length=8)
 
 class ForgetPassword(BaseModel):
     email : EmailStr

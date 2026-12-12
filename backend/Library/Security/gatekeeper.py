@@ -61,4 +61,13 @@ def require_active_user(credentials: HTTPAuthorizationCredentials | None = Depen
     user_id = payload.get("user_id")
     if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid token.")
+
+    user = get_user_role_and_status(user_id)
+    if user is None or user[1] is not True:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active account required.",
+        )
+
     return user_id
+    

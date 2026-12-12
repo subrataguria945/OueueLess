@@ -1,3 +1,4 @@
+import hmac
 from .database import  user_exists_indb, validate_login_indb , insert_user_indb , change_password_indb , update_refresh_token_indb, check_google_account
 from Library.Security.JWT import generate_access_token , generate_forget_password_token, generate_signup_token , decode_access_token , decode_forget_password_token , decode_refresh_token , generate_refresh_token
 import secrets
@@ -92,22 +93,24 @@ def initiate_register(input: dict):
 
     otp = str(secrets.randbelow(900000) + 100000)
     otp_hash = hashlib.sha256(otp.encode()).hexdigest()
-
-    print("OTP:", otp)
-    print("OTP Hash:", otp_hash)
+    
     # email send
     email = input.get("email")
+    token = generate_signup_token(input, otp_hash)
 
-    send_otp_email(to_email=email, otp = otp    )
-    
-    token = generate_signup_token(input , otp_hash)
+    email_sent = send_otp_email(to_email=email, otp=otp)
+
+    if not email_sent:
+        return {
+            "status": "failed",
+            "message": "Failed to send verification OTP email. Please try again."
+        }
 
     return {
-        "status" : "success",
-        "message" : "OTP sent to your email. Please verify within 5 minutes",
-        "token" : token
+        "status": "success",
+        "message": "OTP sent to your email. Please verify within 5 minutes",
+        "token": token
     }
-
 # Signup token - userdata , otphash , exp , iat
 def veriy_and_register_user(input : dict ):
 
@@ -120,8 +123,11 @@ def veriy_and_register_user(input : dict ):
         return { "status" : "failed" , "message" : payload["error"]}
     
     otp_hash = hashlib.sha256(otp.strip().encode()).hexdigest()
-    if otp_hash != payload["otp_hash"]:
-        return { "status" : "failed" , "message" : "Invalid OTP"}
+    if not hmac.compare_digest(otp_hash, payload["otp_hash"]):
+        return{
+                "status": "failed", 
+                "message": "Invalid OTP"
+            }
     
     user_data = payload["user_data"]
     full_name = user_data.get("fullname")
@@ -167,8 +173,8 @@ def check_and_send_forget_password_link(input : dict):
             }
     else:
         return {
-            "status" : "failed",
-            "message" : "User does not exist"
+            "status": "success",
+            "message": "If an account exists with this email, a reset password link has been sen    t."
         }
     
 

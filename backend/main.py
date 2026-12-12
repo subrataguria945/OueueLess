@@ -5,12 +5,19 @@ from Modules.owner.routers import router as owner_router
 from Modules.admin.routers import router as admin_router
 from Modules.DashboardStats.routers import router as dashboard_router
 from Modules.shop.routers import router as shop_router
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from Library.Security.rate_limiter import limiter
 
 load_dotenv()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,6 +26,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"]
 )
+
 
 @app.get("/")
 def root():
