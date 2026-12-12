@@ -29,6 +29,7 @@ def register_owner(input: dict):
     else:
         return {
             "status" : "failed",
+            "status_code": response.get("status", 400),
             "message" : response.get("error")
         }
 
@@ -55,6 +56,7 @@ def update_owner(input:dict):
     else:
         return {
             "status" : "failed",
+            "status_code": response.get("status", 400),
             "message" : response.get("error")
         } 
 
@@ -78,6 +80,7 @@ def update_user(input:dict):
     else:
         return {
             "status" : "failed",
+            "status_code": response.get("status", 400),
             "message" : response.get("error")
         }
 
@@ -96,6 +99,7 @@ def update_owner_status(input: dict):
     else:
         return {
             "status" : "failed",
+            "status_code": response.get("status", 400),
             "message" : response.get("error")
         }
 
@@ -112,6 +116,7 @@ def update_user_status(input : dict):
     else:
         return {
             "status" : "failed",
+            "status_code": response.get("status", 400),
             "message" : response.get("error")
         }
 

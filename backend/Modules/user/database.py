@@ -36,13 +36,13 @@ def update_user_indb(user_id, fullname, phone, profile_image, address):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 def join_queue_indb(user_id, shop_id, service_id):
@@ -93,7 +93,7 @@ def join_queue_indb(user_id, shop_id, service_id):
                     "message": status_message
                 }
 
-    except Exception as e:
+    except psycopg.Error as e:
         print("Join Queue DB Error:", e)
         return {
             "status": 500,

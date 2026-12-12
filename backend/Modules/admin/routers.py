@@ -62,11 +62,16 @@ def list_owners(
 
 
 # Register a new owner (Admin only)
-@router.post("/owners")
+@router.post("/owners", status_code=status.HTTP_201_CREATED)
 def add_owner(data: AddOwnerRequest, admin_id: int = Depends(require_admin)):
     payload = data.model_dump()
     payload["admin_id"] = admin_id
     response = register_owner(payload)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to register owner."),
+        )
     return response
 
 
@@ -81,6 +86,11 @@ def update_owner(
     payload["admin_id"] = admin_id
     payload["owner_id"] = owner_id
     response = update_own(payload)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to update owner."),
+        )
     return response
 
 
@@ -94,6 +104,11 @@ def update_user(
     payload["admin_id"] = admin_id
     payload["user_id"] = user_id
     response = update_usr(payload)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to update user."),
+        )
     return response
 
 @router.get("/stats", response_model=DashboardStats)
@@ -107,11 +122,4 @@ def read_dashboard_stats(_: int = Depends(require_admin)):
         )
 
     return stats
-
-
-    if stats is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Dashboard stats not found.",
-        )
 

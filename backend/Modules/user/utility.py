@@ -24,6 +24,7 @@ def update_user(input: dict):
     else:
         return {
             "status": "failed",
+            "status_code": response.get("status", 400),
             "message": response.get("error")
         }
 
@@ -54,6 +55,7 @@ def join_queue(input: dict):
 
     return {
         "status": "failed",
+        "status_code": response.get("status", 400),
         "error": response.get("error"),
         "message": response.get("message")
     }
@@ -88,6 +90,7 @@ def get_user_tokens(input: dict):
     if response.get("status") != 200:
         return {
             "status": "failed",
+            "status_code": response.get("status", 500),
             "error": response.get("error"),
         }
 
@@ -143,6 +146,7 @@ def cancel_user_token(input: dict):
 
     return {
         "status": "failed",
+        "status_code": response.get("status", 400),
         "error": response.get("error"),
         "message": response.get("message"),
     }

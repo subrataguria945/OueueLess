@@ -1,3 +1,4 @@
+import psycopg
 from psycopg.rows import dict_row
 from Library.Database.pool import get_connection
 
@@ -140,13 +141,13 @@ def insert_owner_indb(admin_user_id, fullname, email, password, phone, address, 
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Update owner profile details via sp_update_owner
@@ -199,13 +200,13 @@ def update_owner_indb(admin_user_id, owner_id, fullname, email, phone, address, 
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Update user profile details via sp_update_user
@@ -256,13 +257,13 @@ def update_user_indb(admin_user_id, user_id, fullname, email, phone, address,sta
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Update owner active/inactive status via sp_update_owner_status
@@ -293,13 +294,13 @@ def update_owner_status_indb(admin_id, owner_id, new_status):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Update user active/inactive status via sp_update_user_status
@@ -330,13 +331,13 @@ def update_user_status_indb(admin_id, user_id, new_status):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 def get_dashboard_stats():

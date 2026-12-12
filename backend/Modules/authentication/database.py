@@ -1,3 +1,4 @@
+import psycopg
 from Library.Database.pool import get_connection
 
 
@@ -84,13 +85,13 @@ def validate_login_indb(email, password):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Register a new user via sp_register_user
@@ -119,13 +120,13 @@ def insert_user_indb(fullname, email, phone, password):
                             return {"status": 404, "error": status_code, "message": status_message}
                     else:
                         return {"status": 404, "error": "No Response From DB"}
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Change or reset password via sp_manage_password
@@ -152,13 +153,13 @@ def change_password_indb(userid, action, oldpassword, newpassword):
                             return {"status": 404, "error": status_code, "message": status_message}
                     else:
                         return {"status": 404, "error": "No Response From DB"}
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Check if email is already registered
@@ -174,13 +175,13 @@ def user_exists_indb(email):
                         return {"status": 200, "user_id": result[0]}
                     else:
                         return {"status": 404, "error": "No Response From DB"}
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Store updated refresh token via sp_update_refresh_token
@@ -215,13 +216,13 @@ def update_refresh_token_indb(user_id: int, refresh_token: str):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Clear refresh token from database on logout
