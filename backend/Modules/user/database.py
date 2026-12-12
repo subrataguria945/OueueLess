@@ -224,3 +224,77 @@ def cancel_user_token_indb(user_id, token_id):
             "error": "DATABASE_ERROR",
             "message": str(exc),
         }
+
+
+def get_user_profile_indb(user_id: int):
+    with get_connection() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    u.userid,
+                    r.rolename,
+                    u.fullname,
+                    u.email,
+                    u.phone,
+                    u.profileimage,
+                    u.address,
+                    u.isemailverified,
+                    u.createdat
+                FROM public.users u
+                LEFT JOIN public.roles r ON r.roleid = u.roleid
+                WHERE u.userid = %s
+                  AND u.status = TRUE
+                LIMIT 1;
+                """,
+                (user_id,),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+
+            user_role = row[1]
+            joined_date = row[8]
+            formatted_joined_date = (
+                joined_date.isoformat()
+                if hasattr(joined_date, "isoformat")
+                else str(joined_date) if joined_date else None
+            )
+
+            staff_info = None
+            if str(user_role or "").strip().lower() == "staff":
+                cur.execute(
+                    """
+                    SELECT sd.staff_id, sd.shop_id, s.shopname, c.counter_id, c.counter_name
+                    FROM public.staff_details AS sd
+                    JOIN public.shops AS s ON s.shopid = sd.shop_id
+                    LEFT JOIN public.counters AS c
+                        ON c.shop_id = sd.shop_id AND c.current_staff_id = sd.staff_id
+                    WHERE sd.user_id = %s
+                      AND sd.is_active = TRUE
+                    LIMIT 1;
+                    """,
+                    (user_id,),
+                )
+                staff_row = cur.fetchone()
+                if staff_row:
+                    staff_info = {
+                        "staff_id": staff_row[0],
+                        "shop_id": staff_row[1],
+                        "shop_name": staff_row[2],
+                        "current_counter_id": staff_row[3],
+                        "current_counter_name": staff_row[4],
+                    }
+
+            return {
+                "user_id": row[0],
+                "user_role": user_role,
+                "fullname": row[2],
+                "email": row[3],
+                "phone": row[4],
+                "profile_image": row[5],
+                "address": row[6],
+                "is_email_verified": row[7],
+                "joined_date": formatted_joined_date,
+                "staff_info": staff_info,
+            }

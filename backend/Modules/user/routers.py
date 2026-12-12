@@ -8,6 +8,7 @@ from .utility import (
     get_active_shop_locations_service,
     get_user_tokens as fetch_user_tokens,
     cancel_user_token as cancel_token,
+    get_user_profile,
 )
 
 
@@ -29,6 +30,15 @@ def parse_optional_datetime(value: str | None) -> datetime | None:
         raise HTTPException(status_code=422, detail="Invalid cursor_issue_time") from exc
 
 router = APIRouter()
+
+
+# Get profile of currently logged-in user
+@router.get("/me")
+def get_me(user_id: int = Depends(require_active_user)):
+    response = get_user_profile(user_id)
+    if response is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return response
 
 
 # Update profile of currently logged-in user

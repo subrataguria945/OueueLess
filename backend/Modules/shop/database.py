@@ -93,7 +93,7 @@ def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
                 """
                 CALL public.sp_update_shop(
                     %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     NULL, NULL
                 )
                 """,
@@ -113,6 +113,8 @@ def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
                     data.get("max_daily_tokens"),
                     data.get("is_queue_open"),
                     Jsonb(hours) if hours is not None else None,
+                    data.get("latitude"),
+                    data.get("longitude"),
                 ),
             )
 
