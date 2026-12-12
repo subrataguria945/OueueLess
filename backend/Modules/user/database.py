@@ -1,3 +1,6 @@
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
 from Library.Database.pool import get_connection
 
 
@@ -120,3 +123,104 @@ def fetch_active_shop_locations():
 
         conn.commit()
         return locations
+
+
+def get_user_tokens_indb(
+    user_id,
+    status,
+    limit,
+    cursor_group,
+    cursor_date,
+    cursor_token_number,
+    cursor_issue_time,
+    cursor_token_id,
+):
+    cursor_name = "user_tokens_cursor"
+
+    try:
+        with get_connection() as con:
+            with con.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_user_tokens(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
+                    """,
+                    (
+                        user_id,
+                        status,
+                        limit,
+                        cursor_group,
+                        cursor_date,
+                        cursor_token_number,
+                        cursor_issue_time,
+                        cursor_token_id,
+                        cursor_name,
+                    ),
+                )
+
+                cur.fetchone()
+
+                cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(
+                        sql.Identifier(cursor_name)
+                    )
+                )
+
+                return {
+                    "status": 200,
+                    "data": cur.fetchall(),
+                }
+
+    except psycopg.Error as exc:
+        return {
+            "status": 500,
+            "error": str(exc),
+        }
+
+
+def cancel_user_token_indb(user_id, token_id):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_cancel_user_token(
+                        %s, %s, NULL, NULL
+                    )
+                    """,
+                    (user_id, token_id),
+                )
+
+                result = cur.fetchone()
+
+                if not result:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response from database",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 1:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": 400,
+                    "error": status_code,
+                    "message": status_message,
+                }
+
+    except psycopg.Error as exc:
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(exc),
+        }
