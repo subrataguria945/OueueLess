@@ -5,6 +5,7 @@ from .database import (
     get_user_tokens_indb,
     cancel_user_token_indb,
     get_user_profile_indb,
+    get_user_token_by_id_indb,
 )
 
 
@@ -159,4 +160,19 @@ def get_user_profile(user_id: int):
     return {
         "status": "success",
         "data": profile,
+    }
+
+
+def get_user_token_by_id(user_id: int, token_id: int):
+    response = get_user_token_by_id_indb(user_id, token_id)
+    if response.get("status") == 200:
+        return {
+            "status": "success",
+            "data": response["data"],
+        }
+    return {
+        "status": "failed",
+        "status_code": response.get("status", 404),
+        "error": response.get("error"),
+        "message": response.get("message"),
     }

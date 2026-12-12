@@ -298,3 +298,43 @@ def get_user_profile_indb(user_id: int):
                 "joined_date": formatted_joined_date,
                 "staff_info": staff_info,
             }
+
+
+def get_user_token_by_id_indb(user_id: int, token_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.get_user_token_by_id(%s, %s);",
+                    (user_id, token_id),
+                )
+                row = cur.fetchone()
+                if not row or row[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Token not found",
+                    }
+                return {
+                    "status": 200,
+                    "data": row[0],
+                }
+    except psycopg.errors.RaiseException as exc:
+        msg = str(exc).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except psycopg.Error as exc:
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(exc),
+        }

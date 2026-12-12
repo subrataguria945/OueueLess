@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueueLess Backend — Interactive Checklist</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 28px 16px 60px;
+      line-height: 1.5;
+    }
+    .container { max-width: 860px; margin: 0 auto; }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin: 0 0 16px; }
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .bar-wrap {
+      flex: 1;
+      min-width: 200px;
+      height: 12px;
+      background: #0b1220;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width 0.25s ease;
+    }
+    .stats { font-weight: 600; font-size: 0.95rem; color: var(--accent); }
+    .actions { display: flex; gap: 10px; margin-top: 14px; }
+    button {
+      background: #0b1220;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.08rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .sec-count { font-size: 0.85rem; color: var(--muted); font-weight: 500; }
+    .item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .item:hover { background: rgba(255, 255, 255, 0.04); }
+    .item input[type="checkbox"] {
+      width: 19px;
+      height: 19px;
+      margin-top: 2px;
+      accent-color: var(--green);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .item-title { font-weight: 600; font-size: 0.96rem; }
+    .item-desc { color: var(--muted); font-size: 0.86rem; margin-top: 2px; }
+    .item.done .item-title {
+      text-decoration: line-through;
+      color: var(--muted);
+    }
+    .item.done .item-desc { opacity: 0.65; }
+    code {
+      background: #0b1220;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.83rem;
+      color: #7dd3fc;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>QueueLess Backend — Remaining Tasks Checklist</h1>
+      <p class="subtitle">যে কাজটা হয়ে যাবে সেটার বক্সে ক্লিক করলেই সেভ হয়ে থাকবে (Browser-এ auto-save হয়)।</p>
+      <div class="progress-row">
+        <div class="bar-wrap"><div class="bar-fill" id="barFill"></div></div>
+        <div class="stats" id="statsText">0 / 0 completed (0%)</div>
+      </div>
+      <div class="actions">
+        <button onclick="resetAll()">Reset All</button>
+      </div>
+    </header>
+
+    <section data-section="s1">
+      <h2>1. High Priority — Security & Production Stability <span class="sec-count"></span></h2>
+
+      <label class="item">
+        <input type="checkbox" data-id="pool-health" />
+        <div>
+          <div class="item-title">Database Pool Health Check (<code>backend/Library/Database/pool.py</code>)</div>
+          <div class="item-desc"><code>ConnectionPool</code>-এ <code>check=ConnectionPool.check_connection</code> ও <code>max_lifetime=300</code> যোগ করা, যাতে idle থাকার পর stale connection error না আসে।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="gatekeeper-status" />
+        <div>
+          <div class="item-title">Active User DB Status Check (<code>backend/Library/Security/gatekeeper.py</code>)</div>
+          <div class="item-desc"><code>require_active_user</code>-এ JWT ডিকোড করার সাথে <code>public.users</code>-এ <code>status = TRUE</code> চেক করা, যাতে ব্লকড ইউজারের টোকেন কাজ না করে।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="cors-prod" />
+        <div>
+          <div class="item-title">CORS Production Restriction (<code>backend/main.py</code>)</div>
+          <div class="item-desc"><code>allow_origins=["*"]</code> বদলে <code>.env</code> থেকে নির্দিষ্ট <code>FRONTEND_URL</code> ও localhost dev URL লোড করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="shop-detail-public" />
+        <div>
+          <div class="item-title"><code>GET /shops/{shop_id}</code> Public Access Review</div>
+          <div class="item-desc">লগইন না করা ভিজিটররাও যেন দোকানের ডিটেইলস ও সার্ভিস দেখতে পারে, সে জন্য <code>require_active_user</code> রাখা হবে নাকি পাবলিক করা হবে তা ঠিক করা।</div>
+        </div>
+      </label>
+    </section>
+
+    <section data-section="s2">
+      <h2>2. Core Features — Missing Owner & Shop APIs <span class="sec-count"></span></h2>
+
+      <label class="item">
+        <input type="checkbox" data-id="srv-create" />
+        <div>
+          <div class="item-title"><code>POST /shops/{shop_id}/services</code> — নতুন সার্ভিস যোগ করা</div>
+          <div class="item-desc">Owner যেন দোকানের সার্ভিস (নাম, বিবরণ, <code>estimated_duration</code> ইত্যাদি) তৈরি করতে পারে।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="srv-update" />
+        <div>
+          <div class="item-title"><code>PATCH /shops/{shop_id}/services/{service_id}</code> — সার্ভিস আপডেট</div>
+          <div class="item-desc">সার্ভিসের নাম, সময় বা অ্যাক্টিভ/ইনঅ্যাক্টিভ স্ট্যাটাস এডিট করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="srv-delete" />
+        <div>
+          <div class="item-title"><code>DELETE /shops/{shop_id}/services/{service_id}</code> — সার্ভিস ডিলিট</div>
+          <div class="item-desc">সার্ভিস রিমুভ বা ডিঅ্যাক্টিভেট করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="srv-list" />
+        <div>
+          <div class="item-title">(ঐচ্ছিক) <code>GET /shops/{shop_id}/services</code></div>
+          <div class="item-desc">ফ্রন্টএন্ড আলাদা রুট চাইলে শুধু সার্ভিস লিস্টের endpoint যোগ করা (বর্তমানে <code>GET /shops/{shop_id}</code>-এ আসছে)।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="staff-create" />
+        <div>
+          <div class="item-title"><code>POST /shops/{shop_id}/staff</code> — দোকানে স্টাফ যোগ করা</div>
+          <div class="item-desc">Owner যেন দোকানের জন্য নতুন স্টাফ তৈরি/অ্যাড করতে পারে।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="staff-list" />
+        <div>
+          <div class="item-title"><code>GET /shops/{shop_id}/staff</code> — দোকানের স্টাফ লিস্ট দেখা</div>
+          <div class="item-desc">দোকানের সব স্টাফ ও তাদের স্ট্যাটাস দেখা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="staff-manage" />
+        <div>
+          <div class="item-title"><code>PATCH / DELETE /shops/{shop_id}/staff/{staff_id}</code></div>
+          <div class="item-desc">স্টাফ আপডেট বা ডিঅ্যাক্টিভেট করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="counter-crud" />
+        <div>
+          <div class="item-title"><code>POST / DELETE /shops/{shop_id}/counters</code></div>
+          <div class="item-desc">Owner যেন নতুন কাউন্টার তৈরি ও পুরোনো কাউন্টার ডিলিট/বন্ধ করতে পারে।</div>
+        </div>
+      </label>
+    </section>
+
+    <section data-section="s3">
+      <h2>3. Code Quality & API Consistency <span class="sec-count"></span></h2>
+
+      <label class="item">
+        <input type="checkbox" data-id="http-errors" />
+        <div>
+          <div class="item-title">Consistent HTTP Error Status Codes</div>
+          <div class="item-desc"><code>auth</code>, <code>user</code>, <code>owner</code>, <code>admin</code>-এ এরর হলে <code>200 OK</code> না দিয়ে <code>HTTPException</code> (<code>400/401/403/404/409</code>) রিটার্ন করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="logging" />
+        <div>
+          <div class="item-title">Replace Debug <code>print()</code> with <code>logging</code></div>
+          <div class="item-desc">১২০+ <code>print()</code> সরিয়ে Python <code>logging</code> ব্যবহার করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="single-token" />
+        <div>
+          <div class="item-title">(Nice-to-have) <code>GET /users/tokens/{token_id}</code></div>
+          <div class="item-desc">কাস্টমারের অ্যাক্টিভ টোকেনের লাইভ পজিশন দ্রুত পোল করার জন্য সিঙ্গেল-টোকেন endpoint।</div>
+        </div>
+      </label>
+    </section>
+
+    <section data-section="s4">
+      <h2>4. Deployment & Live Verification <span class="sec-count"></span></h2>
+
+      <label class="item">
+        <input type="checkbox" data-id="render-hook" />
+        <div>
+          <div class="item-title">Render Auto-Deploy Setup (<code>subrataguria945/OueueLess</code>)</div>
+          <div class="item-desc">GitHub Webhooks বা GitHub Actions দিয়ে Render Deploy Hook যুক্ত করা, যাতে <code>backend</code> ব্রাঞ্চে পুশ হলে অটো-ডিপ্লয় হয়।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="live-shop-test" />
+        <div>
+          <div class="item-title">Live Test: <code>POST /shops</code> &amp; <code>PATCH /shops/{shop_id}</code></div>
+          <div class="item-desc">Render-এ <code>is_queue_open</code> টগল ও <code>latitude</code>/<code>longitude</code> (<code>location</code>) লাইভ টেস্ট করা।</div>
+        </div>
+      </label>
+
+      <label class="item">
+        <input type="checkbox" data-id="live-user-test" />
+        <div>
+          <div class="item-title">Live Test: <code>GET /users/me</code>, <code>GET /users/tokens</code>, <code>DELETE /users/tokens/{token_id}</code></div>
+          <div class="item-desc">নতুন কাস্টমার প্রোফাইল ও টোকেন API-গুলো লাইভ সার্ভারে টেস্ট করা।</div>
+        </div>
+      </label>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "queueless_backend_todo_v1";
+    const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+
+    function loadState() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveState() {
+      const state = {};
+      boxes.forEach((b) => { state[b.dataset.id] = b.checked; });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function updateUI() {
+      let done = 0;
+      boxes.forEach((b) => {
+        b.closest(".item").classList.toggle("done", b.checked);
+        if (b.checked) done++;
+      });
+      const total = boxes.length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("barFill").style.width = pct + "%";
+      document.getElementById("statsText").textContent = `${done} / ${total} completed (${pct}%)`;
+
+      document.querySelectorAll("section").forEach((sec) => {
+        const sBoxes = Array.from(sec.querySelectorAll('input[type="checkbox"]'));
+        const sDone = sBoxes.filter((b) => b.checked).length;
+        sec.querySelector(".sec-count").textContent = `${sDone} / ${sBoxes.length}`;
+      });
+    }
+
+    function resetAll() {
+      if (!confirm("সব চেকবক্স রিসেট করবেন?")) return;
+      boxes.forEach((b) => { b.checked = false; });
+      saveState();
+      updateUI();
+    }
+
+    const saved = loadState();
+    boxes.forEach((b) => {
+      b.checked = Boolean(saved[b.dataset.id]);
+      b.addEventListener("change", () => {
+        saveState();
+        updateUI();
+      });
+    });
+    updateUI();
+  </script>
+</body>
+</html>
+

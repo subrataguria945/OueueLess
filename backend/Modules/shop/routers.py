@@ -34,6 +34,7 @@ from .utility import (
     add_shop_staff,
     get_shop_staff,
     update_shop_staff,
+    get_shop_services,
 )
 
 router = APIRouter()
@@ -240,7 +241,7 @@ def search_open_shops_route(
 
 # Get shop details by id
 @router.get("/{shop_id}")
-def get_shop_by_id_route(shop_id: int = Path(..., gt=0), user_id: int = Depends(require_active_user)):
+def get_shop_by_id_route(shop_id: int = Path(..., gt=0)):
     response = get_shop_by_id(shop_id)
 
     if response.get("status") == 404:
@@ -643,4 +644,27 @@ def update_shop_staff_route(
     return {
         "status": "success",
         "message": response["message"],
+    }
+
+
+@router.get("/{shop_id}/services")
+def get_shop_services_route(
+    shop_id: int = Path(..., gt=0),
+    include_inactive: bool = Query(default=False),
+):
+    response = get_shop_services(
+        shop_id=shop_id,
+        include_inactive=include_inactive,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop services."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
     }

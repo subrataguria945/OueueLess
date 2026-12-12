@@ -18,6 +18,8 @@ pool = ConnectionPool(
     min_size=2,
     max_size=10,
     timeout=10,
+    max_lifetime=600,
+    check=ConnectionPool.check_connection,
     open=False,
 )
 
