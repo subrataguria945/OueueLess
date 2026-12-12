@@ -12,6 +12,7 @@ from .database import (
     manage_shop_token_indb,
     issue_walkin_token_indb,
     add_shop_service_indb,
+    update_shop_service_indb,
 )
 
 
@@ -101,4 +102,23 @@ def add_shop_service(
 ):
     return add_shop_service_indb(
         user_id,shop_id,service_name,estimated_time_min,price,
+    )
+
+def update_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str = None,
+    estimated_time_min: int = None,
+    price=None,
+    is_active: bool = None,
+):
+    return update_shop_service_indb(
+        user_id,
+        shop_id,
+        service_id,
+        service_name,
+        estimated_time_min,
+        price,
+        is_active,
     )

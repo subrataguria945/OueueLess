@@ -4,7 +4,10 @@ from psycopg import sql
 import psycopg
 
 #create shop for owner
-def create_shop_for_owner(user_id: int, data: dict):
+def create_shop_for_owner(
+        user_id: int, 
+        data: dict
+        ):
     with get_connection() as conn:
         with conn.cursor() as cur:
             # Authenticated user-এর owner ID বের করো
@@ -67,7 +70,11 @@ def create_shop_for_owner(user_id: int, data: dict):
             }
 
 
-def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
+def update_shop_for_owner(
+        user_id: int, 
+        shop_id: int, 
+        data: dict
+        ):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -126,7 +133,10 @@ def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
             return {"status_code": status_code, "message": status_message}
 
 
-def delete_shop_for_owner(user_id: int, shop_id: int):
+def delete_shop_for_owner(
+        user_id: int, 
+        shop_id: int
+        ):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -266,7 +276,9 @@ def get_shop_by_id_indb(shop_id):
         }
 
 
-def get_open_shops(location: str | None, search: str | None) -> list[dict]:
+def get_open_shops(
+        location: str | None, 
+        search: str | None) -> list[dict]:
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -308,7 +320,10 @@ def get_open_shops(location: str | None, search: str | None) -> list[dict]:
 
             return [dict(zip(columns, row)) for row in rows]
 
-def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=None):
+def get_tokens_by_shop_id_indb(
+        shop_id: int, 
+        user_id: int, 
+        from_date, to_date=None):
     try:
         with get_connection() as con:
             with con.cursor() as cur:
@@ -375,7 +390,10 @@ def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=No
         }
     
 
-def get_counters_by_shop_id_indb(shop_id: int, user_id: int):
+def get_counters_by_shop_id_indb(
+        shop_id: int, 
+        user_id: int
+        ):
     try:
         with get_connection() as con:
             with con.cursor() as cur:
@@ -734,4 +752,66 @@ def add_shop_service_indb(
             "status": 500,
             "error": "DATABASE_ERROR",
             "message": "Unable to create service.",
+        }
+
+
+def update_shop_service_indb(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str = None,
+    estimated_time_min: int = None,
+    price=None,
+    is_active: bool = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_service(
+                        %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        service_id,
+                        service_name,
+                        estimated_time_min,
+                        price,
+                        is_active,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 200:
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                return {
+                    "status": status_code,
+                    "error": "UPDATE_FAILED",
+                    "message": status_message,
+                }
+
+    except Exception as e:
+        print("Update Shop Service DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update service.",
         }

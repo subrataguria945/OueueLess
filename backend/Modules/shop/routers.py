@@ -10,6 +10,7 @@ from .models import (
     ManageTokenRequest,
     WalkinTokenRequest,
     CreateServiceRequest,
+    UpdateServiceRequest,
 )
 from .utility import (
     create_shop,
@@ -25,6 +26,7 @@ from .utility import (
     manage_shop_token,
     issue_walkin_token,
     add_shop_service,
+    update_shop_service,
 )
 
 router = APIRouter()
@@ -484,4 +486,41 @@ def add_shop_service_route(
         "status": "success",
         "message": response["message"],
         "data": response["data"],
+    }
+
+@router.patch("/{shop_id}/services/{service_id}")
+def update_shop_service_route(
+    data: UpdateServiceRequest,
+    shop_id: int = Path(..., gt=0),
+    service_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=service_id,
+        service_name=data.service_name,
+        estimated_time_min=data.estimated_time_min,
+        price=data.price,
+        is_active=data.is_active,
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
+
+    if response.get("status") == 409:
+        raise HTTPException(status_code=409, detail=response["message"])
+
+    if response.get("status") == 400:
+        raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 200:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
     }
