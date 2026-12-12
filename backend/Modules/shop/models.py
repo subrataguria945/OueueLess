@@ -153,4 +153,9 @@ class UpdateServiceRequest(BaseModel):
 class AddStaffRequest(BaseModel):
     staff_user_id: int = Field(..., gt=0)
     role_id: int = Field(..., gt=0)
-    salary: Decimal = Field(default=Decimal("0.00"), ge=0)    
+    salary: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+class UpdateStaffRequest(BaseModel):
+    role_id: int = Field(..., gt=0)
+    salary: Decimal = Field(..., ge=0)
+    is_active: bool        

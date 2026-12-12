@@ -942,3 +942,82 @@ def add_shop_staff_indb(
             "error": "DATABASE_ERROR",
             "message": "Unable to add staff.",
         }
+
+
+
+def update_shop_staff_indb(
+    owner_user_id: int,
+    staff_id: int,
+    role_id: int,
+    salary,
+    is_active: bool,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_staff(
+                        %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        owner_user_id,
+                        staff_id,
+                        role_id,
+                        salary,
+                        is_active,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 1:
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                        "data": {
+                            "staff_id": staff_id,
+                            "role_id": role_id,
+                            "salary": salary,
+                            "is_active": is_active,
+                        },
+                    }
+
+                error_mapping = {
+                    "Active owner account required.": (403, "FORBIDDEN"),
+                    "Staff not found or does not belong to this owner.": (404, "NOT_FOUND"),
+                    "Invalid staff role.": (400, "INVALID_ROLE"),
+                    "Salary cannot be negative or NULL.": (400, "INVALID_SALARY"),
+                    "Staff active status is required.": (400, "INVALID_STATUS"),
+                }
+
+                http_status, error_code = error_mapping.get(
+                    status_message,
+                    (400, "BAD_REQUEST"),
+                )
+
+                return {
+                    "status": http_status,
+                    "error": error_code,
+                    "message": status_message,
+                }
+
+    except Exception as e:
+        print("Update Shop Staff DB Error:", e)
+
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update staff.",
+        }    
