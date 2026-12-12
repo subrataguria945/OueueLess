@@ -1,3 +1,4 @@
+import psycopg
 from psycopg.rows import dict_row
 from Library.Database.pool import get_connection
 
@@ -41,13 +42,13 @@ def delete_owner_indb(admin_user_id, owner_id):
                     else:
                         return {"status": 404, "error": "No Response From DB"}
 
-                except Exception as e:
+                except psycopg.Error as e:
                     con.rollback()
                     print(f"Error in database query: {e}")
-                    return {"status": 404, "error": "Error While Executing The Query"}
-    except Exception as e:
+                    return {"status": 500, "error": "Error While Executing The Query"}
+    except psycopg.Error as e:
         print(f"Error in database connection: {e}")
-        return {"status": 404, "error": "Error While Connecting DB"}
+        return {"status": 500, "error": "Error While Connecting DB"}
 
 
 # Fetch shop details for an owner

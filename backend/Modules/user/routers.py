@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from Library.Security.gatekeeper import require_active_user
 from .models import UpdateUserRequest, JoinQueueRequest, ShopLocationResponse
@@ -35,7 +36,10 @@ router = APIRouter()
 # Get profile of currently logged-in user
 @router.get("/me")
 def get_me(user_id: int = Depends(require_active_user)):
-    response = get_user_profile(user_id)
+    try:
+        response = get_user_profile(user_id)
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=500, detail="Failed to fetch user profile") from exc
     if response is None:
         raise HTTPException(status_code=404, detail="User not found")
     return response
@@ -47,6 +51,11 @@ def update_user(data: UpdateUserRequest, user_id: int = Depends(require_active_u
     payload = data.model_dump()
     payload["user_id"] = user_id
     response = update_user_details(payload)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to update user profile"),
+        )
     return response
 
 
@@ -58,6 +67,11 @@ def customer_join_queue(
     payload = data.model_dump()
     payload["user_id"] = user_id
     response = join_queue(payload)
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message") or response.get("error") or "Failed to join queue",
+        )
     return response
 
 
@@ -65,11 +79,11 @@ def customer_join_queue(
 def get_active_shop_locations():
     try:
         return get_active_shop_locations_service()
-    except Exception:
+    except psycopg.Error as exc:
         raise HTTPException(
             status_code=500,
             detail="Failed to fetch shop locations"
-        )
+        ) from exc
 
 
 @router.get("/tokens")
@@ -83,7 +97,7 @@ def get_user_tokens_route(
     cursor_token_id: int | None = Query(default=None),
     user_id: int = Depends(require_active_user),
 ):
-    return fetch_user_tokens(
+    response = fetch_user_tokens(
         {
             "user_id": user_id,
             "status": status,
@@ -95,6 +109,12 @@ def get_user_tokens_route(
             "cursor_token_id": cursor_token_id,
         }
     )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 500),
+            detail=response.get("error", "Failed to fetch user tokens"),
+        )
+    return response
 
 
 @router.delete("/tokens/{token_id}")
@@ -102,9 +122,15 @@ def cancel_user_token_route(
     token_id: int = Path(ge=1),
     user_id: int = Depends(require_active_user),
 ):
-    return cancel_token(
+    response = cancel_token(
         {
             "user_id": user_id,
             "token_id": token_id,
         }
     )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message") or response.get("error") or "Failed to cancel token",
+        )
+    return response
