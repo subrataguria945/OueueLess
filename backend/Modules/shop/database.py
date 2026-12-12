@@ -815,3 +815,52 @@ def update_shop_service_indb(
             "error": "DATABASE_ERROR",
             "message": "Unable to update service.",
         }
+
+def deactivate_shop_service_indb(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_deactivate_shop_service(
+                        %s, %s, %s, NULL, NULL
+                    );
+                    """,
+                    (user_id, shop_id, service_id),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 200:
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                return {
+                    "status": status_code,
+                    "error": "DEACTIVATION_FAILED",
+                    "message": status_message,
+                }
+
+    except Exception as e:
+        print("Deactivate Shop Service DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to deactivate service.",
+        }
+

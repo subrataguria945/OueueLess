@@ -13,7 +13,8 @@ from .database import (
     issue_walkin_token_indb,
     add_shop_service_indb,
     update_shop_service_indb,
-)
+    deactivate_shop_service_indb,
+) 
 
 
 # Utility functions for create shop operations for a specific owner
@@ -121,4 +122,15 @@ def update_shop_service(
         estimated_time_min,
         price,
         is_active,
+    )
+
+def deactivate_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+):
+    return deactivate_shop_service_indb(
+        user_id,
+        shop_id,
+        service_id,
     )

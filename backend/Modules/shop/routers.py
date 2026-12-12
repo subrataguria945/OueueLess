@@ -27,6 +27,7 @@ from .utility import (
     issue_walkin_token,
     add_shop_service,
     update_shop_service,
+    deactivate_shop_service,
 )
 
 router = APIRouter()
@@ -516,6 +517,32 @@ def update_shop_service_route(
 
     if response.get("status") == 400:
         raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 200:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+@router.delete("/{shop_id}/services/{service_id}")
+def deactivate_shop_service_route(
+    shop_id: int = Path(..., gt=0),
+    service_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = deactivate_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=service_id,
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
 
     if response.get("status") != 200:
         raise HTTPException(status_code=500, detail=response["message"])
