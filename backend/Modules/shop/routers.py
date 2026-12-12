@@ -11,6 +11,9 @@ from .models import (
     WalkinTokenRequest,
     CreateServiceRequest,
     UpdateServiceRequest,
+    CreateCounterRequest,
+    AddStaffRequest,
+    UpdateStaffRequest,
 )
 from .utility import (
     create_shop,
@@ -27,6 +30,10 @@ from .utility import (
     issue_walkin_token,
     add_shop_service,
     update_shop_service,
+    add_shop_counter,
+    add_shop_staff,
+    get_shop_staff,
+    update_shop_staff,
 )
 
 router = APIRouter()
@@ -521,6 +528,117 @@ def update_shop_service_route(
 
     if response.get("status") != 200:
         raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.post("/{shop_id}/counters", status_code=status.HTTP_201_CREATED)
+def add_shop_counter_route(
+    data: CreateCounterRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_counter(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_name=data.counter_name,
+        counter_status=data.status,
+        current_staff_id=data.current_staff_id,
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to create counter."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.post("/{shop_id}/staff", status_code=status.HTTP_201_CREATED)
+def add_shop_staff_route(
+    data: AddStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = add_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_user_id=data.staff_user_id,
+        role_id=data.role_id,
+        salary=data.salary,
+    )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail={
+                "error": response.get("error"),
+                "message": response.get("message"),
+            },
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.get("/{shop_id}/staff")
+def get_shop_staff_route(
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = get_shop_staff(user_id=user_id, shop_id=shop_id)
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/staff/{staff_id}")
+def update_shop_staff_route(
+    data: UpdateStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    staff_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = update_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_id=staff_id,
+        role_id=data.role_id,
+        salary=data.salary,
+        is_active=data.is_active,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to update staff."),
+        )
 
     return {
         "status": "success",

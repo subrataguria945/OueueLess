@@ -151,3 +151,37 @@ class UpdateServiceRequest(BaseModel):
             raise ValueError("Service name cannot be empty.")
 
         return self
+
+
+class CreateCounterRequest(BaseModel):
+    counter_name: str = Field(..., min_length=1, max_length=100)
+    status: Literal["OPEN", "CLOSED"] = "CLOSED"
+    current_staff_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_counter_name(self):
+        if not self.counter_name.strip():
+            raise ValueError("Counter name cannot be empty.")
+        self.counter_name = self.counter_name.strip()
+        return self
+
+
+class AddStaffRequest(BaseModel):
+    staff_user_id: int = Field(..., gt=0)
+    role_id: int = Field(..., gt=0)
+    salary: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+
+class UpdateStaffRequest(BaseModel):
+    role_id: int | None = Field(default=None, gt=0)
+    salary: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [self.role_id, self.salary, self.is_active]
+        ):
+            raise ValueError("At least one field is required to update.")
+        return self

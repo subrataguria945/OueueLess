@@ -13,6 +13,10 @@ from .database import (
     issue_walkin_token_indb,
     add_shop_service_indb,
     update_shop_service_indb,
+    add_shop_counter_indb,
+    add_shop_staff_indb,
+    get_shop_staff_indb,
+    update_shop_staff_indb,
 )
 
 
@@ -125,5 +129,59 @@ def update_shop_service(
         service_name,
         estimated_time_min,
         price,
+        is_active,
+    )
+
+
+def add_shop_counter(
+    user_id: int,
+    shop_id: int,
+    counter_name: str,
+    counter_status: str = "CLOSED",
+    current_staff_id: int | None = None,
+):
+    return add_shop_counter_indb(
+        user_id,
+        shop_id,
+        counter_name,
+        counter_status,
+        current_staff_id,
+    )
+
+
+def add_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    staff_user_id: int,
+    role_id: int,
+    salary,
+):
+    return add_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_user_id,
+        role_id,
+        salary,
+    )
+
+
+def get_shop_staff(user_id: int, shop_id: int):
+    return get_shop_staff_indb(user_id, shop_id)
+
+
+def update_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    staff_id: int,
+    role_id: int | None = None,
+    salary=None,
+    is_active: bool | None = None,
+):
+    return update_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_id,
+        role_id,
+        salary,
         is_active,
     )
