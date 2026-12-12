@@ -4,6 +4,7 @@ from .database import (
     fetch_active_shop_locations,
     get_user_tokens_indb,
     cancel_user_token_indb,
+    get_user_profile_indb,
 )
 
 
@@ -144,4 +145,14 @@ def cancel_user_token(input: dict):
         "status": "failed",
         "error": response.get("error"),
         "message": response.get("message"),
+    }
+
+
+def get_user_profile(user_id: int):
+    profile = get_user_profile_indb(user_id)
+    if profile is None:
+        return None
+    return {
+        "status": "success",
+        "data": profile,
     }
