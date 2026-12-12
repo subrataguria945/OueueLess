@@ -527,3 +527,120 @@ def call_next_token_indb(user_id: int, shop_id: int, counter_id: int | None = No
             "error": "DATABASE_ERROR",
             "message": str(e),
         }
+
+
+def manage_shop_token_indb(
+    user_id: int,
+    shop_id: int,
+    token_id: int,
+    action: str,
+    counter_id: int | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.manage_shop_token(%s, %s, %s, %s, %s);",
+                    (user_id, shop_id, token_id, action, counter_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                data = result[0]
+                msg = (
+                    "Token auto-skipped after 3 calls"
+                    if data.get("auto_skipped")
+                    else f"Token {action.lower()} action completed successfully"
+                )
+                return {
+                    "status": 200,
+                    "message": msg,
+                    "data": data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Manage Shop Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+
+
+def issue_walkin_token_indb(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    guest_name: str,
+    guest_phone: str | None = None,
+    is_priority: bool = False,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.issue_walkin_token(%s, %s, %s, %s, %s, %s);",
+                    (user_id, shop_id, service_id, guest_name, guest_phone, is_priority),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                return {
+                    "status": 200,
+                    "message": "Walk-in token issued successfully",
+                    "data": result[0],
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        if "already exists" in msg.lower():
+            return {
+                "status": 409,
+                "error": "CONFLICT",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Issue Walk-in Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
