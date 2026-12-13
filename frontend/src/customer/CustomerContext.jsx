@@ -42,39 +42,7 @@ export function CustomerProvider({ children }) {
 
   // ── 3. Customer Profile (Real authenticated user only, zero demo data) ─
   const [customerProfile, setCustomerProfile] = useState(() => {
-<<<<<<< Updated upstream
-    try {
-      const stored = localStorage.getItem("user") || sessionStorage.getItem("user");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        return {
-          id: parsed.id || parsed.user_id || 101,
-          name: parsed.name || parsed.username || "Customer User",
-          email: parsed.email || "customer@queueless.com",
-          phone: parsed.phone || "+91 98301 23456",
-          avatarImg: parsed.avatar || parsed.avatarImg || null,
-          role: "Verified Customer",
-          memberSince: "Nov 2026",
-        };
-      }
-    } catch {}
-    return {
-      id: 101,
-      name: "Sujit Kumar",
-      email: "sujit@gmail.com",
-      phone: "+91 98301 23456",
-      avatarImg: null,
-      role: "Verified Customer",
-      memberSince: "Nov 2026",
-    };
-  });
-
-  const updateProfile = (updatedFields) => {
-    setCustomerProfile((prev) => {
-      const next = { ...prev, ...updatedFields };
-=======
     if (hasCustomerSession()) {
->>>>>>> Stashed changes
       try {
         const stored = localStorage.getItem("user") || sessionStorage.getItem("user");
         if (stored) {

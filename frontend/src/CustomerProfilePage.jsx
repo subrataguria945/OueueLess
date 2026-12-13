@@ -52,9 +52,6 @@ export function CustomerProfilePage() {
     };
   }, []);
 
-<<<<<<< Updated upstream
-  const [currentUser, setCurrentUser] = useState(null);
-=======
   const [currentUser, setCurrentUser] = useState(() => {
     if (!hasCustomerSession()) return null;
     try {
@@ -65,7 +62,6 @@ export function CustomerProfilePage() {
     } catch { }
     return null;
   });
->>>>>>> Stashed changes
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState(null);
 
@@ -226,20 +222,7 @@ export function CustomerProfilePage() {
       if (profileRes.supported && profileRes.profile) {
         setProfileData((prev) => ({
           ...prev,
-<<<<<<< Updated upstream
-          userId: u.user_id || u.id || prev.userId,
-          name: u.fullname || u.name || prev.name,
-          fullname: u.fullname || u.name || prev.fullname,
-          email: u.email || prev.email,
-          phone: u.phone || prev.phone,
-          location: u.address || u.location || prev.location,
-          address: u.address || u.location || prev.address,
-          avatar: u.profile_image || u.avatar || localStorage.getItem("customerAvatar") || prev.avatar,
-          role: u.user_role || u.role || prev.role,
-          memberSince: u.joined_date ? formatMemberSince(u.joined_date) : prev.memberSince,
-=======
           ...profileRes.profile,
->>>>>>> Stashed changes
         }));
       }
 

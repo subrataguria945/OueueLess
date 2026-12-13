@@ -635,25 +635,6 @@ export function CustomerHome() {
     }
   };
 
-<<<<<<< Updated upstream
-  const filteredShops = shops.filter((shop) => {
-    const matchesCat = activeCategory === "all" || shop.category === activeCategory;
-    const matchesSearch =
-      searchKeyword.trim() === "" ||
-      shop.name.toLowerCase().includes(searchKeyword.toLowerCase()) ||
-      shop.categoryLabel.toLowerCase().includes(searchKeyword.toLowerCase()) ||
-      shop.location.toLowerCase().includes(searchKeyword.toLowerCase());
-    const matchesLoc =
-      selectedLocation === "Select Location" ||
-      selectedLocation === "All Locations" ||
-      shop.location.toLowerCase().includes(selectedLocation.split(",")[0].toLowerCase());
-    return matchesCat && matchesSearch && matchesLoc;
-  });
-
-  const rawName =
-    currentUser?.fullname ||
-    currentUser?.name ||
-=======
   const openCancelModalFor = (targetTok = activeToken) => {
     if (!targetTok) return;
     setCancelTargetToken(targetTok);
@@ -759,16 +740,11 @@ export function CustomerHome() {
     ? currentUser.fullname ||
     currentUser.full_name ||
     currentUser.name ||
->>>>>>> Stashed changes
     profileData.fullname ||
     profileData.name ||
-<<<<<<< Updated upstream
-    (currentUser?.email ? currentUser.email.split("@")[0] : "Customer");
-=======
     (currentUser.email ? currentUser.email.split("@")[0] : "") ||
     "Customer"
     : "Customer";
->>>>>>> Stashed changes
 
   const customerFullName = currentUser ? formatName(rawName) : "Customer";
   const customerEmail = currentUser ? currentUser.email || profileData.email || "" : "";
@@ -1418,215 +1394,6 @@ export function CustomerHome() {
         </div>
       )}
 
-<<<<<<< Updated upstream
-      {/* ── 5. QUEUE & SLOT AVAILABILITY CALENDAR SECTION ────────────── */}
-      <section className="ql-calendar-section" ref={calendarSectionRef} id="calendar-section">
-        <div className="ql-calendar-card">
-          <div className="ql-calendar-top-bar">
-            <div className="ql-calendar-title-wrap">
-              <h2>📅 Check Slot &amp; Queue Availability Calendar</h2>
-              <p>Pick any date to see live open slots, token capacity, and reserve your turn in advance.</p>
-            </div>
-
-            <div className="ql-calendar-month-nav">
-              <button
-                type="button"
-                className="ql-btn-today"
-                onClick={handleGoToday}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                className="ql-month-btn"
-                onClick={handlePrevMonth}
-                title="Previous Month"
-              >
-                ❮
-              </button>
-              <span className="ql-current-month-label">
-                {monthNames[calendarMonth]} {calendarYear}
-              </span>
-              <button
-                type="button"
-                className="ql-month-btn"
-                onClick={handleNextMonth}
-                title="Next Month"
-              >
-                ❯
-              </button>
-            </div>
-          </div>
-
-          <div className="ql-calendar-legend">
-            <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}>
-              Availability Status:
-            </span>
-            <div className="ql-legend-item">
-              <span className="ql-legend-dot available" />
-              <span>Available (Slots Open)</span>
-            </div>
-            <div className="ql-legend-item">
-              <span className="ql-legend-dot limited" />
-              <span>Filling Fast</span>
-            </div>
-            <div className="ql-legend-item">
-              <span className="ql-legend-dot full" />
-              <span>Full / Sold Out</span>
-            </div>
-            <div className="ql-legend-item">
-              <span className="ql-legend-dot closed" />
-              <span>Closed / Holiday</span>
-            </div>
-          </div>
-
-          <div className="ql-calendar-layout">
-            {/* Calendar Grid */}
-            <div className="ql-calendar-grid-wrap">
-              <div className="ql-calendar-weekdays">
-                <span className="ql-calendar-weekday">Sun</span>
-                <span className="ql-calendar-weekday">Mon</span>
-                <span className="ql-calendar-weekday">Tue</span>
-                <span className="ql-calendar-weekday">Wed</span>
-                <span className="ql-calendar-weekday">Thu</span>
-                <span className="ql-calendar-weekday">Fri</span>
-                <span className="ql-calendar-weekday">Sat</span>
-              </div>
-
-              <div className="ql-calendar-days-grid">
-                {calendarCells.map((cell, idx) => (
-                  <div
-                    key={idx}
-                    className={`ql-calendar-day ${!cell.isCurrentMonth ? "other-month" : ""} ${
-                      cell.isToday ? "today" : ""
-                    } ${cell.isSelected ? "selected" : ""}`}
-                    onClick={() => {
-                      if (cell.isCurrentMonth && cell.dateStr) {
-                        setSelectedCalendarDate(cell.dateStr);
-                      }
-                    }}
-                  >
-                    <div className="ql-day-header">
-                      <span className="ql-day-number">{cell.dayNum}</span>
-                      {cell.isToday && (
-                        <span style={{ fontSize: "9px", fontWeight: 800, color: "#1665d8", textTransform: "uppercase" }}>
-                          Today
-                        </span>
-                      )}
-                    </div>
-
-                    {cell.isCurrentMonth && (
-                      <div>
-                        <span className={`ql-day-status-pill ${cell.availability.status}`}>
-                          ● {cell.availability.label}
-                        </span>
-                        {cell.availability.slotsCount > 0 && (
-                          <span className="ql-day-token-count">
-                            {cell.availability.slotsCount} tokens left
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Selected Date Detail Panel */}
-            <div className="ql-day-detail-panel">
-              <div className="ql-day-detail-header">
-                <span className="ql-selected-date-badge">🗓️ Selected Date</span>
-                <h3 className="ql-selected-date-title">{getSelectedDateDisplay()}</h3>
-              </div>
-
-              <div>
-                <label className="ql-panel-section-title">Select Shop / Destination</label>
-                <select
-                  className="ql-shop-select-box"
-                  value={calendarShopId || ""}
-                  onChange={(e) => setCalendarShopId(Number(e.target.value))}
-                  disabled={shops.length === 0}
-                >
-                  {shops.length === 0 ? (
-                    <option value="">No registered shops available</option>
-                  ) : (
-                    shops.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.icon} {s.name} ({s.categoryLabel})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                  <span className="ql-panel-section-title" style={{ margin: 0 }}>
-                    Available Time Slots
-                  </span>
-                  <span style={{ fontSize: "12px", color: selectedCalendarShop?.status === "closed" ? "#dc2626" : "#059669", fontWeight: 700 }}>
-                    ● {selectedCalendarShop?.status === "closed" ? "Shop Closed" : shops.length === 0 ? "No Active Queue" : "Slots Open"}
-                  </span>
-                </div>
-
-                <div className="ql-slots-grid">
-                  {availableTimeSlots.map((slot) => (
-                    <div
-                      key={slot.time}
-                      className={`ql-slot-chip ${selectedSlotTime === slot.time ? "selected" : ""} ${
-                        !slot.available ? "disabled" : ""
-                      }`}
-                      onClick={() => {
-                        if (slot.available) setSelectedSlotTime(slot.time);
-                      }}
-                    >
-                      <span className="ql-slot-time">{slot.time}</span>
-                      <span
-                        className={`ql-slot-availability ${
-                          !slot.available ? "red" : slot.count <= 2 ? "amber" : "green"
-                        }`}
-                      >
-                        ● {slot.available ? `${slot.count} tokens left` : "Full / Closed"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: "12px",
-                  borderRadius: "10px",
-                  background: "#f8fafc",
-                  fontSize: "12.5px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                }}
-              >
-                <div style={{ color: "#64748b" }}>
-                  Destination: <strong style={{ color: "#0f172a" }}>{selectedCalendarShop.name}</strong>
-                </div>
-                <div style={{ color: "#64748b" }}>
-                  Selected Slot: <strong style={{ color: "#1665d8" }}>{selectedSlotTime}</strong>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="ql-btn-book-slot"
-                onClick={handleBookFromCalendar}
-              >
-                <span>Book Token for this Date &amp; Time</span>
-                <span>→</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-=======
->>>>>>> Stashed changes
       {/* ── 6. HOW IT WORKS SECTION ───────────────────────────────────── */}
       <section className="ql-how-section" ref={howItWorksRef}>
         <div className="ql-how-container">
