@@ -1,25 +1,26 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useCustomer } from "../CustomerContext";
+import { fetchShopServiceDetails } from "../customerApi";
 
 export function BookTokenModal() {
   const {
     bookModalOpen,
     setBookModalOpen,
     selectedShopForBooking,
-    selectedDateForBooking,
     shops,
     handleConfirmBooking,
     customerProfile,
   } = useCustomer();
 
-  const [shopId, setShopId] = useState(1);
-  const [date, setDate] = useState("");
-  const [timeSlot, setTimeSlot] = useState("10:00 AM - 10:30 AM");
+  const [shopId, setShopId] = useState("");
   const [service, setService] = useState("");
+  const [serviceId, setServiceId] = useState(null);
+  const [shopServicesList, setShopServicesList] = useState([]);
   const [counter, setCounter] = useState("");
-  const [notes, setNotes] = useState("");
+  const [queueInfo, setQueueInfo] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const currentShop = shops.find((s) => s.id === Number(shopId)) || shops[0];
+  const currentShop = shops.find((s) => s.id === Number(shopId)) || shops[0] || null;
 
   useEffect(() => {
     if (selectedShopForBooking) {
@@ -30,36 +31,52 @@ export function BookTokenModal() {
       if (selectedShopForBooking.counters && selectedShopForBooking.counters[0]) {
         setCounter(selectedShopForBooking.counters[0]);
       }
+      setQueueInfo({
+        waitingCount: Number(selectedShopForBooking.waitingCount ?? 0),
+        currentServing: selectedShopForBooking.currentToken || "--",
+        estWaitMins: Number(String(selectedShopForBooking.avgWaitTime || "").replace(/\D+/g, "")) || null,
+      });
     }
-    if (selectedDateForBooking) {
-      setDate(selectedDateForBooking);
-    } else {
-      setDate(new Date().toISOString().split("T")[0]);
-    }
-  }, [selectedShopForBooking, selectedDateForBooking, bookModalOpen]);
+  }, [selectedShopForBooking, bookModalOpen]);
+
+  useEffect(() => {
+    if (!bookModalOpen || !currentShop?.id) return;
+    let active = true;
+    fetchShopServiceDetails(currentShop.id, { fresh: true }).then((detail) => {
+      if (!active || !detail) return;
+      if (detail.queue) {
+        setQueueInfo(detail.queue);
+      }
+      if (Array.isArray(detail.services) && detail.services.length > 0) {
+        setShopServicesList(detail.services);
+        setService(detail.services[0].name);
+        setServiceId(detail.services[0].id);
+      } else if (detail.serviceId !== null) {
+        setServiceId(detail.serviceId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bookModalOpen, currentShop?.id]);
 
   if (!bookModalOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    handleConfirmBooking({
-      shopId,
-      service,
-      counter,
-      date,
-      timeSlot,
-      notes,
-    });
+    setIsSubmitting(true);
+    try {
+      await handleConfirmBooking({
+        shopId,
+        serviceId,
+        service,
+        counter,
+        queueInfo,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
-
-  const timeSlots = [
-    { slot: "09:30 AM - 10:00 AM", available: true, label: "5 slots left" },
-    { slot: "10:00 AM - 10:30 AM", available: true, label: "3 slots left" },
-    { slot: "11:00 AM - 11:30 AM", available: true, label: "6 slots left" },
-    { slot: "02:00 PM - 02:30 PM", available: true, label: "4 slots left" },
-    { slot: "04:30 PM - 05:00 PM", available: true, label: "2 slots left" },
-    { slot: "06:00 PM - 06:30 PM", available: false, label: "Full" },
-  ];
 
   return (
     <div className="cst-modal-backdrop" onClick={() => setBookModalOpen(false)}>
@@ -89,6 +106,8 @@ export function BookTokenModal() {
                   const s = shops.find((item) => item.id === sId);
                   if (s) {
                     setService(s.services[0]);
+                    setServiceId(s.serviceId ?? null);
+                    setShopServicesList([]);
                     setCounter(s.counters[0]);
                   }
                 }}
@@ -101,43 +120,37 @@ export function BookTokenModal() {
               </select>
             </div>
 
-            {/* Date Selection */}
-            <div>
-              <label className="cst-panel-section-title">Select Date</label>
-              <input
-                type="date"
-                className="cst-shop-select-box"
-                value={date}
-                min={new Date().toISOString().split("T")[0]}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </div>
-
-            {/* Time Slot Picker */}
-            <div>
-              <label className="cst-panel-section-title">Available Time Slot</label>
-              <div className="cst-slots-grid">
-                {timeSlots.map((ts) => (
-                  <div
-                    key={ts.slot}
-                    className={`cst-slot-chip ${timeSlot === ts.slot ? "selected" : ""} ${
-                      !ts.available ? "disabled" : ""
-                    }`}
-                    onClick={() => {
-                      if (ts.available) setTimeSlot(ts.slot);
-                    }}
-                  >
-                    <span className="cst-slot-time">{ts.slot}</span>
-                    <span
-                      className={`cst-slot-availability ${
-                        !ts.available ? "red" : ts.label.includes("2") ? "amber" : "green"
-                      }`}
-                    >
-                      ● {ts.label}
-                    </span>
+            {/* Live Queue Status (No Time Slots — Instant Token) */}
+            <div
+              style={{
+                background: "#eff6ff",
+                border: "1px solid #bfdbfe",
+                borderRadius: "var(--cst-radius)",
+                padding: "12px 14px",
+              }}
+            >
+              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase", marginBottom: "8px" }}>
+                Live Queue Status (Instant Token)
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", textAlign: "center" }}>
+                <div style={{ background: "var(--cst-surface)", borderRadius: "8px", padding: "8px" }}>
+                  <div style={{ fontSize: "11px", color: "var(--cst-text-muted)" }}>Now Serving</div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--cst-text)" }}>
+                    {queueInfo?.currentServing || "--"}
                   </div>
-                ))}
+                </div>
+                <div style={{ background: "var(--cst-surface)", borderRadius: "8px", padding: "8px" }}>
+                  <div style={{ fontSize: "11px", color: "var(--cst-text-muted)" }}>People Ahead</div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--cst-primary)" }}>
+                    {queueInfo?.waitingCount ?? currentShop?.waitingCount ?? 0}
+                  </div>
+                </div>
+                <div style={{ background: "var(--cst-surface)", borderRadius: "8px", padding: "8px" }}>
+                  <div style={{ fontSize: "11px", color: "var(--cst-text-muted)" }}>Est. Wait</div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--cst-green-text)" }}>
+                    {queueInfo?.estWaitMins ? `~${queueInfo.estWaitMins}m` : currentShop?.avgWaitTime || "--"}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -148,9 +161,17 @@ export function BookTokenModal() {
                 <select
                   className="cst-shop-select-box"
                   value={service}
-                  onChange={(e) => setService(e.target.value)}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setService(nextName);
+                    const found = shopServicesList.find((s) => s.name === nextName);
+                    setServiceId(found ? found.id : currentShop?.serviceId ?? null);
+                  }}
                 >
-                  {currentShop.services.map((srv) => (
+                  {(shopServicesList.length > 0
+                    ? shopServicesList.map((s) => s.name)
+                    : currentShop?.services || ["General Service"]
+                  ).map((srv) => (
                     <option key={srv} value={srv}>
                       {srv}
                     </option>
@@ -165,7 +186,7 @@ export function BookTokenModal() {
                   value={counter}
                   onChange={(e) => setCounter(e.target.value)}
                 >
-                  {currentShop.counters.map((c) => (
+                  {(currentShop?.counters || ["Main Counter #01"]).map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -184,8 +205,8 @@ export function BookTokenModal() {
                 color: "var(--cst-text-muted)",
               }}
             >
-              Booking for: <strong style={{ color: "var(--cst-text)" }}>{customerProfile.name}</strong> (
-              {customerProfile.phone})
+              Booking for: <strong style={{ color: "var(--cst-text)" }}>{customerProfile.name || "Customer"}</strong>
+              {customerProfile.phone ? ` (${customerProfile.phone})` : ""}
             </div>
           </div>
 
@@ -197,8 +218,8 @@ export function BookTokenModal() {
             >
               Cancel
             </button>
-            <button type="submit" className="cst-btn-modal-submit">
-              Confirm &amp; Generate Token
+            <button type="submit" className="cst-btn-modal-submit" disabled={isSubmitting}>
+              {isSubmitting ? "Generating Token..." : "Confirm & Generate Token"}
             </button>
           </div>
         </form>

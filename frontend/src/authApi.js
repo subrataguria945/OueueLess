@@ -5,6 +5,8 @@
 // - POST /auth/register/verify   (Verifies OTP & creates user in database)
 // ==========================================================================
 
+import { formatApiError } from "./apiClient";
+
 const BACKEND_BASE_URL =
   import.meta.env.VITE_BACKEND_URL ||
   import.meta.env.VITE_API_URL ||
@@ -89,11 +91,10 @@ export async function initiateSignup({ fullname, email, phone, user_role = 2 }) 
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok || data.status === "failed" || data.status === "error") {
-      const errorMsg =
-        (Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join(", ") : data.detail) ||
-        data.message ||
-        data.error ||
-        "Failed to send verification code. Please check your details.";
+      const errorMsg = formatApiError(
+        data,
+        "Failed to send verification code. Please check your details."
+      );
       throw new Error(errorMsg);
     }
 
@@ -170,11 +171,10 @@ export async function verifySignupOtp({ signup_token, otp, password }) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok || data.status === "failed" || data.status === "error") {
-      const errorMsg =
-        (Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join(", ") : data.detail) ||
-        data.message ||
-        data.error ||
-        "Invalid or expired OTP. Please try again.";
+      const errorMsg = formatApiError(
+        data,
+        "Invalid or expired OTP. Please try again."
+      );
       throw new Error(errorMsg);
     }
 

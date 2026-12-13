@@ -229,7 +229,7 @@ export function CustomerLayout({ children }) {
                 {activeToken.tokenNumber} • Serving {activeToken.currentServing}
               </div>
               <div className="cst-widget-sub">
-                {activeToken.shopName.split(" ")[0]} (~{activeToken.estWaitMins}m wait)
+                {activeToken.shopName.split(" ")[0]} ({activeToken.estWaitMins ? `~${activeToken.estWaitMins}m wait` : "Wait --"})
               </div>
             </div>
           )}
@@ -246,8 +246,8 @@ export function CustomerLayout({ children }) {
               {customerProfile.name ? customerProfile.name.charAt(0).toUpperCase() : "C"}
             </div>
             <div className="cst-sidebar-user-info">
-              <div className="cst-sidebar-user-name">{customerProfile.name}</div>
-              <div className="cst-sidebar-user-role">{customerProfile.phone}</div>
+              <div className="cst-sidebar-user-name">{customerProfile.name || "Customer"}</div>
+              <div className="cst-sidebar-user-role">{customerProfile.phone || customerProfile.email || "Verified Customer"}</div>
             </div>
           </div>
           <button
@@ -411,7 +411,7 @@ export function CustomerLayout({ children }) {
                   {customerProfile.name ? customerProfile.name.charAt(0).toUpperCase() : "C"}
                 </div>
                 <span className="cst-user-pill-name">
-                  {customerProfile.name.split(" ")[0]}
+                  {customerProfile.name ? customerProfile.name.split(" ")[0] : "Customer"}
                 </span>
                 <svg
                   width="13"

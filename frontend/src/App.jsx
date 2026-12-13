@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { CustomerHome } from "./CustomerHome";
-import { checkIsAdmin, checkIsOwner } from "./authRole";
+import { checkIsAdmin, checkIsOwner, checkIsStaff } from "./authRole";
 
 export default function App() {
   const navigate = useNavigate();
@@ -26,13 +26,11 @@ export default function App() {
         return;
       }
       if (checkIsOwner({ user, role, token, email: user?.email })) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("ql_admin_token");
-        localStorage.removeItem("user");
-        localStorage.removeItem("role");
-        localStorage.removeItem("refresh_token");
-        sessionStorage.clear();
-        navigate("/login", { replace: true });
+        navigate("/owner", { replace: true });
+        return;
+      }
+      if (checkIsStaff({ user, role, token, email: user?.email })) {
+        navigate("/staff", { replace: true });
         return;
       }
     }

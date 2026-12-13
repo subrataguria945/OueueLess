@@ -1,15 +1,19 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useAdmin } from "../AdminContext";
-import { isDemoOwner } from "../adminData";
+import { InfiniteScrollSentinel, InfiniteScrollFooter } from "../components/InfiniteScrollTrigger";
 
 export function OwnersPage() {
   const navigate = useNavigate();
   const {
     ownersData,
     isOwnersLoading,
+    isLoadingMoreOwners,
+    ownersHasMore,
+    ownersTotalCount,
     ownersError,
     fetchOwners,
+    loadMoreOwners,
     searchQuery,
     setSearchQuery,
     ownerFilterStatus,
@@ -45,8 +49,13 @@ export function OwnersPage() {
     };
   }, [openMenuOwnerId]);
 
-  // Filter out any demo / test seeded owners
-  const realOwners = (ownersData || []).filter((o) => !isDemoOwner(o));
+  // Fetch fresh owners list from /admin/owners/all on page mount
+  useEffect(() => {
+    fetchOwners();
+  }, [fetchOwners]);
+
+  // All real owners returned directly from /admin/owners/all
+  const realOwners = ownersData || [];
 
   // Filter owners by search and status
   const filteredOwners = realOwners.filter((o) => {
@@ -64,7 +73,7 @@ export function OwnersPage() {
   });
 
   // Metrics
-  const totalOwnersCount = realOwners.length;
+  const totalOwnersCount = ownersTotalCount || realOwners.length;
   const activeOwnersCount = realOwners.filter((o) => o.status === "Active").length;
   const suspendedOwnersCount = realOwners.filter((o) => o.status === "Suspended" || o.status === "Inactive").length;
 
@@ -429,15 +438,27 @@ export function OwnersPage() {
                     );
                   })
                 )}
+                <InfiniteScrollSentinel
+                  hasMore={ownersHasMore}
+                  isLoadingMore={isLoadingMoreOwners}
+                  onLoadMore={loadMoreOwners}
+                  asTableRow
+                  colSpan={8}
+                  loadedCount={realOwners.length}
+                />
               </tbody>
             </table>
           </div>
 
         {/* Table Footer */}
-        <div className="adm-table-footer">
-          <span>Showing {filteredOwners.length} of {totalOwnersCount} total owners</span>
-          <span className="adm-text-muted">Live synchronization with database</span>
-        </div>
+        <InfiniteScrollFooter
+          loadedCount={filteredOwners.length}
+          totalCount={totalOwnersCount}
+          hasMore={ownersHasMore}
+          isLoadingMore={isLoadingMoreOwners}
+          onLoadMore={loadMoreOwners}
+          itemLabel="owners"
+        />
       </div>
     </div>
   );

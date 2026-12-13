@@ -1,10 +1,41 @@
-import React from "react";
+import { useState, useEffect } from "react";
 import { useAdmin } from "../AdminContext";
+import { fetchShopTokensFromApi, getQueueDefaultFromDate } from "../../shopUtils";
 
 export function ShopQueueModal() {
   const { selectedShopDetail, setSelectedShopDetail, queueModalFilter, setQueueModalFilter } = useAdmin();
+  const [tokens, setTokens] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const shopId = selectedShopDetail?.id;
+    let active = true;
+    if (!shopId) {
+      Promise.resolve().then(() => {
+        if (active) setTokens([]);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    Promise.resolve().then(async () => {
+      if (!active) return;
+      setIsLoading(true);
+      const res = await fetchShopTokensFromApi(shopId, { fromDate: getQueueDefaultFromDate() });
+      if (!active) return;
+      setTokens(res.ok && Array.isArray(res.tokens) ? res.tokens : []);
+      setIsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedShopDetail?.id]);
 
   if (!selectedShopDetail) return null;
+
+  const filtered = tokens.filter(
+    (t) => queueModalFilter === "All" || t.status === queueModalFilter
+  );
 
   return (
     <div className="adm-modal-backdrop" onClick={() => setSelectedShopDetail(null)}>
@@ -29,19 +60,23 @@ export function ShopQueueModal() {
           <div className="adm-stats-strip">
             <div className="adm-stat-mini">
               <span className="adm-stat-mini-label">Now Serving</span>
-              <span className="adm-stat-mini-val" style={{ color: "#2563eb" }}>{selectedShopDetail.currentServing}</span>
+              <span className="adm-stat-mini-val" style={{ color: "#2563eb" }}>
+                {tokens.find((t) => t.status === "Serving")?.tokenNumber || selectedShopDetail.currentServing || "--"}
+              </span>
             </div>
             <div className="adm-stat-mini">
               <span className="adm-stat-mini-label">Waiting Visitors</span>
-              <span className="adm-stat-mini-val">{selectedShopDetail.waitingCount}</span>
+              <span className="adm-stat-mini-val">
+                {tokens.length > 0 ? tokens.filter((t) => t.status === "Waiting").length : selectedShopDetail.waitingCount ?? 0}
+              </span>
             </div>
             <div className="adm-stat-mini">
               <span className="adm-stat-mini-label">Average Wait</span>
-              <span className="adm-stat-mini-val">{selectedShopDetail.avgWaitTime}</span>
+              <span className="adm-stat-mini-val">{selectedShopDetail.avgWaitTime || "--"}</span>
             </div>
             <div className="adm-stat-mini">
               <span className="adm-stat-mini-label">Daily Tokens</span>
-              <span className="adm-stat-mini-val">{selectedShopDetail.dailyTokens}</span>
+              <span className="adm-stat-mini-val">{tokens.length || selectedShopDetail.dailyTokens || 0}</span>
             </div>
           </div>
 
@@ -72,24 +107,40 @@ export function ShopQueueModal() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td className="adm-font-semibold">{selectedShopDetail.currentServing}</td>
-                    <td>Aditi Sharma</td>
-                    <td>Counter A</td>
-                    <td><span className="adm-badge adm-badge-success">Serving</span></td>
-                  </tr>
-                  <tr>
-                    <td className="adm-font-semibold">QL-043</td>
-                    <td>Bikram Roy</td>
-                    <td>Counter A</td>
-                    <td><span className="adm-badge adm-badge-warning">Waiting (Pos #1)</span></td>
-                  </tr>
-                  <tr>
-                    <td className="adm-font-semibold">QL-044</td>
-                    <td>Kavita Sen</td>
-                    <td>Counter B</td>
-                    <td><span className="adm-badge adm-badge-warning">Waiting (Pos #2)</span></td>
-                  </tr>
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan="4" className="adm-table-empty">
+                        Loading live queue tokens from database...
+                      </td>
+                    </tr>
+                  ) : filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan="4" className="adm-table-empty">
+                        No live queue tokens found for today.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((t, idx) => (
+                      <tr key={t.id ?? `modal-tok-${idx}`}>
+                        <td className="adm-font-semibold">{t.tokenNumber}</td>
+                        <td>{t.customerName}</td>
+                        <td>{t.counter}</td>
+                        <td>
+                          <span
+                            className={`adm-badge ${
+                              t.status === "Serving"
+                                ? "adm-badge-success"
+                                : t.status === "Waiting"
+                                ? "adm-badge-warning"
+                                : "adm-badge-neutral"
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

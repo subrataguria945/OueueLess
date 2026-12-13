@@ -1,6 +1,5 @@
 import React, { useEffect } from "react";
 import { useAdmin } from "../AdminContext";
-import { getOwnerPasswordStrength } from "../adminData";
 
 export function AddOwnerModal() {
   const {
@@ -11,10 +10,6 @@ export function AddOwnerModal() {
     isAddingOwner,
     addOwnerError,
     setAddOwnerError,
-    showAddOwnerPassword,
-    setShowAddOwnerPassword,
-    showAddOwnerConfirmPassword,
-    setShowAddOwnerConfirmPassword,
     handleAddOwnerSubmit,
   } = useAdmin();
 
@@ -26,28 +21,17 @@ export function AddOwnerModal() {
         name: "",
         email: "",
         phone: "",
-        password: "",
-        confirmPassword: "",
         max_shop_count: 5,
         maxShops: 5,
         address: "",
       });
       setAddOwnerError("");
-      setShowAddOwnerPassword(false);
-      setShowAddOwnerConfirmPassword(false);
     }
-  }, [addOwnerModalOpen, setNewOwnerForm, setAddOwnerError, setShowAddOwnerPassword, setShowAddOwnerConfirmPassword]);
+  }, [addOwnerModalOpen, setNewOwnerForm, setAddOwnerError]);
 
   if (!addOwnerModalOpen) return null;
 
-  const passwordStrength = getOwnerPasswordStrength(newOwnerForm.password || "");
-  const isPasswordStrong = passwordStrength === 4;
-  const isPasswordMatching = Boolean(
-    newOwnerForm.password &&
-    newOwnerForm.confirmPassword &&
-    newOwnerForm.password === newOwnerForm.confirmPassword
-  );
-  const canSubmit = !isAddingOwner && isPasswordStrong && isPasswordMatching;
+  const canSubmit = !isAddingOwner;
 
   return (
     <div className="adm-modal-backdrop" onClick={() => setAddOwnerModalOpen(false)}>
@@ -200,165 +184,23 @@ export function AddOwnerModal() {
               </div>
             </div>
 
-            {/* Section 2: Security & Credentials */}
-            <div className="adm-security-card">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <h4 className="adm-security-title" style={{ display: "flex", alignItems: "center", gap: "6px", margin: 0 }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--adm-accent)" }}>
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                  </svg>
-                  <span>Account Security Credentials</span>
-                </h4>
-                <span style={{ fontSize: "11px", color: "var(--adm-text-muted)" }}>
-                  Set initial strong password for login
-                </span>
-              </div>
-
-              <div className="adm-form-grid-2">
-                {/* Login Password */}
-                <div className="adm-field">
-                  <label className="adm-label">
-                    Login Password <span className="req">*</span>
-                  </label>
-                  <div className="adm-password-wrapper">
-                    <input
-                      type={showAddOwnerPassword ? "text" : "password"}
-                      required
-                      name="new_owner_password"
-                      id="new_owner_password"
-                      autoComplete="new-password"
-                      className="adm-input"
-                      placeholder="Minimum 8 characters"
-                      value={newOwnerForm.password}
-                      onChange={(e) => {
-                        setNewOwnerForm({ ...newOwnerForm, password: e.target.value });
-                        if (addOwnerError) setAddOwnerError("");
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="adm-eye-toggle"
-                      onClick={() => setShowAddOwnerPassword(!showAddOwnerPassword)}
-                      tabIndex={-1}
-                    >
-                      {showAddOwnerPassword ? "Hide" : "Show"}
-                    </button>
-                  </div>
-
-                  {/* Password Strength Inline Feedback */}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "3px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <div style={{ display: "flex", gap: "3px", width: "70px" }}>
-                        {[1, 2, 3, 4].map((step) => {
-                          const active = passwordStrength >= step;
-                          return (
-                            <span
-                              key={step}
-                              style={{
-                                height: "3.5px",
-                                flex: 1,
-                                borderRadius: "2px",
-                                backgroundColor: active
-                                  ? passwordStrength === 4
-                                    ? "#16a34a"
-                                    : passwordStrength === 3
-                                    ? "#eab308"
-                                    : passwordStrength === 2
-                                    ? "#f97316"
-                                    : "#ef4444"
-                                  : "var(--adm-border)",
-                                transition: "background-color 0.2s ease",
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                      <span
-                        style={{
-                          fontSize: "10.5px",
-                          fontWeight: 700,
-                          color:
-                            passwordStrength === 4
-                              ? "#16a34a"
-                              : passwordStrength === 3
-                              ? "#eab308"
-                              : passwordStrength === 2
-                              ? "#f97316"
-                              : passwordStrength === 1
-                              ? "#ef4444"
-                              : "var(--adm-text-faint)",
-                        }}
-                      >
-                        {passwordStrength === 0
-                          ? "Strength"
-                          : passwordStrength === 4
-                          ? "Strong ✓"
-                          : passwordStrength === 3
-                          ? "Good"
-                          : passwordStrength === 2
-                          ? "Fair"
-                          : "Weak"}
-                      </span>
-                    </div>
-
-                    <span style={{ fontSize: "10px", color: isPasswordStrong ? "#16a34a" : "var(--adm-text-faint)" }}>
-                      {isPasswordStrong ? "✓ Requirements met" : "A-Z, a-z, 0-9, symbol"}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Confirm Password */}
-                <div className="adm-field">
-                  <label className="adm-label">
-                    Confirm Password <span className="req">*</span>
-                  </label>
-                  <div className="adm-password-wrapper">
-                    <input
-                      type={showAddOwnerConfirmPassword ? "text" : "password"}
-                      required
-                      name="new_owner_confirm_password"
-                      id="new_owner_confirm_password"
-                      autoComplete="new-password"
-                      className={`adm-input ${
-                        newOwnerForm.confirmPassword
-                          ? isPasswordMatching
-                            ? "adm-input-success"
-                            : "adm-input-danger"
-                          : ""
-                      }`}
-                      placeholder="Re-enter password"
-                      value={newOwnerForm.confirmPassword}
-                      onChange={(e) => {
-                        setNewOwnerForm({ ...newOwnerForm, confirmPassword: e.target.value });
-                        if (addOwnerError) setAddOwnerError("");
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="adm-eye-toggle"
-                      onClick={() => setShowAddOwnerConfirmPassword(!showAddOwnerConfirmPassword)}
-                      tabIndex={-1}
-                    >
-                      {showAddOwnerConfirmPassword ? "Hide" : "Show"}
-                    </button>
-                  </div>
-
-                  {/* Match Inline Feedback */}
-                  <div style={{ marginTop: "3px", fontSize: "10.5px", minHeight: "16px" }}>
-                    {!newOwnerForm.confirmPassword ? (
-                      <span style={{ color: "var(--adm-text-faint)" }}>Re-enter to verify match</span>
-                    ) : isPasswordMatching ? (
-                      <span style={{ color: "#16a34a", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "3px" }}>
-                        ✓ Passwords match
-                      </span>
-                    ) : (
-                      <span style={{ color: "#dc2626", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "3px" }}>
-                        ✕ Passwords do not match
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+            {/* Email Invite Note */}
+            <div
+              className="adm-security-card"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                padding: "12px 14px",
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--adm-accent)", flexShrink: 0 }}>
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <span style={{ fontSize: "12px", color: "var(--adm-text-muted)", lineHeight: "1.4" }}>
+                An invitation email with a <strong>Set Your Password</strong> link will be sent automatically to the owner&apos;s email address.
+              </span>
             </div>
           </div>
 
@@ -376,13 +218,6 @@ export function AddOwnerModal() {
               type="submit"
               className="adm-btn adm-btn-primary"
               disabled={!canSubmit}
-              title={
-                !isPasswordStrong
-                  ? "Password must reach Strong level to register owner"
-                  : !isPasswordMatching
-                  ? "Confirm password must match login password"
-                  : "Register Owner"
-              }
             >
               {isAddingOwner ? "Registering on Server..." : "Register Owner"}
             </button>

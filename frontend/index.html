@@ -1,7 +1,60 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" translate="no">
   <head>
     <meta charset="UTF-8" />
+    <meta name="google" content="notranslate" />
+    <script>
+      // Install before React / Vite modules load so Chrome Translate or browser extensions
+      // wrapping text nodes in <font> tags can never crash React with NotFoundError (removeChild / insertBefore).
+      (function () {
+        if (typeof Node !== "function" || !Node.prototype || window.__qlDomGuardInstalled) return;
+        window.__qlDomGuardInstalled = true;
+
+        var originalRemoveChild = Node.prototype.removeChild;
+        Node.prototype.removeChild = function (child) {
+          try {
+            if (child && child.parentNode !== this) {
+              var ancestor = child.parentNode;
+              while (ancestor && ancestor.parentNode !== this) {
+                ancestor = ancestor.parentNode;
+              }
+              if (ancestor && ancestor.parentNode === this && ancestor.tagName === "FONT") {
+                return originalRemoveChild.call(this, ancestor);
+              }
+              return child;
+            }
+            return originalRemoveChild.apply(this, arguments);
+          } catch (err) {
+            if (err && err.name === "NotFoundError") {
+              return child;
+            }
+            throw err;
+          }
+        };
+
+        var originalInsertBefore = Node.prototype.insertBefore;
+        Node.prototype.insertBefore = function (newNode, referenceNode) {
+          try {
+            if (referenceNode && referenceNode.parentNode !== this) {
+              var ancestor = referenceNode.parentNode;
+              while (ancestor && ancestor.parentNode !== this) {
+                ancestor = ancestor.parentNode;
+              }
+              if (ancestor && ancestor.parentNode === this) {
+                return originalInsertBefore.call(this, newNode, ancestor);
+              }
+              return newNode;
+            }
+            return originalInsertBefore.apply(this, arguments);
+          } catch (err) {
+            if (err && err.name === "NotFoundError") {
+              return newNode;
+            }
+            throw err;
+          }
+        };
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
     <link rel="alternate icon" type="image/png" href="/favicon.png?v=4" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

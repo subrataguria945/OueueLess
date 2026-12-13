@@ -66,7 +66,7 @@ export function checkIsAdmin(params = {}) {
     if (n !== undefined && n !== null && n !== "") {
       const parsed = Number(n);
       if (parsed === 1) return true;
-      if (parsed === 2 || parsed === 3) return false;
+      if (parsed === 2 || parsed === 3 || parsed === 4) return false;
     }
   }
 
@@ -87,7 +87,7 @@ export function checkIsAdmin(params = {}) {
     if (s && typeof s === "string") {
       const lower = s.toLowerCase().trim();
       if (lower.includes("admin")) return true;
-      if (lower === "user" || lower === "customer" || lower.includes("owner")) return false;
+      if (lower === "user" || lower === "customer" || lower.includes("owner") || lower.includes("staff")) return false;
     }
   }
 
@@ -98,11 +98,11 @@ export function checkIsAdmin(params = {}) {
     if (jwt) {
       const jwtRoleNum = Number(jwt.user_role ?? jwt.role_id ?? jwt.roleid ?? jwt.role);
       if (jwtRoleNum === 1) return true;
-      if (jwtRoleNum === 2 || jwtRoleNum === 3) return false;
+      if (jwtRoleNum === 2 || jwtRoleNum === 3 || jwtRoleNum === 4) return false;
 
       const jwtRoleStr = String(jwt.role || jwt.user_role || jwt.role_name || "").toLowerCase().trim();
       if (jwtRoleStr.includes("admin")) return true;
-      if (jwtRoleStr === "user" || jwtRoleStr === "customer" || jwtRoleStr.includes("owner")) return false;
+      if (jwtRoleStr === "user" || jwtRoleStr === "customer" || jwtRoleStr.includes("owner") || jwtRoleStr.includes("staff")) return false;
     }
   }
 
@@ -147,7 +147,7 @@ export function checkIsOwner(params = {}) {
     if (n !== undefined && n !== null && n !== "") {
       const parsed = Number(n);
       if (parsed === 3) return true;
-      if (parsed === 1 || parsed === 2) return false;
+      if (parsed === 1 || parsed === 2 || parsed === 4) return false;
     }
   }
 
@@ -168,7 +168,7 @@ export function checkIsOwner(params = {}) {
     if (s && typeof s === "string") {
       const lower = s.toLowerCase().trim();
       if (lower.includes("owner") || lower === "shop_owner" || lower === "shopowner") return true;
-      if (lower.includes("admin") || lower === "user" || lower === "customer") return false;
+      if (lower.includes("admin") || lower === "user" || lower === "customer" || lower.includes("staff")) return false;
     }
   }
 
@@ -179,11 +179,85 @@ export function checkIsOwner(params = {}) {
     if (jwt) {
       const jwtRoleNum = Number(jwt.user_role ?? jwt.role_id ?? jwt.roleid ?? jwt.role);
       if (jwtRoleNum === 3) return true;
-      if (jwtRoleNum === 1 || jwtRoleNum === 2) return false;
+      if (jwtRoleNum === 1 || jwtRoleNum === 2 || jwtRoleNum === 4) return false;
 
       const jwtRoleStr = String(jwt.role || jwt.user_role || jwt.role_name || "").toLowerCase().trim();
       if (jwtRoleStr.includes("owner") || jwtRoleStr === "shop_owner" || jwtRoleStr === "shopowner") return true;
-      if (jwtRoleStr.includes("admin") || jwtRoleStr === "user" || jwtRoleStr === "customer") return false;
+      if (jwtRoleStr.includes("admin") || jwtRoleStr === "user" || jwtRoleStr === "customer" || jwtRoleStr.includes("staff")) return false;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether an account is a Counter Staff member (user_role === 4 or "staff").
+ */
+export function checkIsStaff(params = {}) {
+  if (!params) return false;
+
+  const {
+    user,
+    data,
+    token,
+    role,
+    user_role,
+    roleid,
+    role_id,
+  } = params;
+
+  const candidateNums = [
+    user_role,
+    roleid,
+    role_id,
+    user?.user_role,
+    user?.roleid,
+    user?.role_id,
+    data?.user_role,
+    data?.roleid,
+    data?.role_id,
+    data?.data?.user_role,
+  ];
+
+  for (const n of candidateNums) {
+    if (n !== undefined && n !== null && n !== "") {
+      const parsed = Number(n);
+      if (parsed === 4) return true;
+      if (parsed === 1 || parsed === 2 || parsed === 3) return false;
+    }
+  }
+
+  const candidateStrings = [
+    role,
+    user?.role,
+    user?.role_name,
+    user?.roleName,
+    data?.role,
+    data?.user_role,
+    data?.data?.role,
+    data?.role_name,
+    data?.roleName,
+  ];
+
+  for (const s of candidateStrings) {
+    if (s && typeof s === "string") {
+      const lower = s.toLowerCase().trim();
+      if (lower.includes("staff")) return true;
+      if (lower.includes("admin") || lower.includes("owner") || lower === "user" || lower === "customer") return false;
+    }
+  }
+
+  const jwtToken = token || user?.token || data?.token || data?.access_token;
+  if (jwtToken) {
+    const jwt = decodeJwt(jwtToken);
+    if (jwt) {
+      const jwtRoleNum = Number(jwt.user_role ?? jwt.role_id ?? jwt.roleid ?? jwt.role);
+      if (jwtRoleNum === 4) return true;
+      if (jwtRoleNum === 1 || jwtRoleNum === 2 || jwtRoleNum === 3) return false;
+
+      const jwtRoleStr = String(jwt.role || jwt.user_role || jwt.role_name || "").toLowerCase().trim();
+      if (jwtRoleStr.includes("staff")) return true;
+      if (jwtRoleStr.includes("admin") || jwtRoleStr.includes("owner") || jwtRoleStr === "user" || jwtRoleStr === "customer") return false;
     }
   }
 
@@ -200,6 +274,7 @@ export function checkIsCustomer(params = {}) {
   if (!params) return false;
   if (checkIsAdmin(params)) return false;
   if (checkIsOwner(params)) return false;
+  if (checkIsStaff(params)) return false;
   return true;
 }
 
