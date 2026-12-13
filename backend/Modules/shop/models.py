@@ -1,0 +1,187 @@
+from decimal import Decimal
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+
+
+class OperatingDay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    open: str | None = Field(
+        default=None,
+        pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    )
+    close: str | None = Field(
+        default=None,
+        pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$",
+    )
+    is_closed: bool
+
+
+class OperatingHours(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monday: OperatingDay
+    tuesday: OperatingDay
+    wednesday: OperatingDay
+    thursday: OperatingDay
+    friday: OperatingDay
+    saturday: OperatingDay
+    sunday: OperatingDay
+
+
+class CreateShopRequest(BaseModel):
+    shop_name: str
+    description: str | None = None
+    address: str
+    city: str
+    state: str | None = None
+    pincode: str | None = None
+    phone: str | None = None
+    email: EmailStr | None = None
+    shop_image: str | None = None
+    max_daily_tokens: int | None = Field(default=None, gt=0)
+    is_queue_open: bool
+    operating_hours: OperatingHours | None = None
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+
+class UpdateShopRequest(BaseModel):
+    shop_name: str | None = None
+    description: str | None = None
+    address: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    phone: str | None = None
+    email: EmailStr | None = None
+    shop_image: str | None = None
+    max_daily_tokens: int | None = Field(default=None, gt=0)
+    is_queue_open: bool | None = None
+    operating_hours: OperatingHours | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+#Shop details model
+class ShopDetail(BaseModel):
+    shop_id: int
+    owner_id: int
+    shop_name: str
+    description: str | None = None
+    address: str
+    city: str
+    state: str | None = None
+    pincode: str | None = None
+    phone: str | None = None
+    email: EmailStr | None = None
+    shop_image: str | None = None
+    max_daily_tokens: int | None = Field(default=None, gt=0)
+    is_queue_open: bool | None = None
+    operating_hours: OperatingHours | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+
+
+
+class ActiveShop(BaseModel):
+    shop_id: int
+    shop_name: str
+    description: str | None = None
+    address: str
+    city: str
+    state: str | None = None
+    pincode: str
+    phone: str | None = None
+    email: str | None = None
+    shop_image: str | None = None
+    is_active: bool
+    is_queue_open: bool
+    max_daily_tokens: int | None = None
+    operating_hours: dict | None = None
+
+
+class UpdateCounterRequest(BaseModel):
+    action: Literal["JOIN", "LEAVE", "ASSIGN", "OPEN", "CLOSE"]
+    staff_id: int | None = Field(default=None, gt=0)
+
+
+class CallNextTokenRequest(BaseModel):
+    counter_id: int | None = Field(default=None, gt=0)
+
+
+class ManageTokenRequest(BaseModel):
+    action: Literal["COMPLETE", "RECALL", "HOLD", "SKIP", "SERVE", "CANCEL"]
+    counter_id: int | None = Field(default=None, gt=0)
+
+
+class WalkinTokenRequest(BaseModel):
+    service_id: int = Field(..., gt=0)
+    guest_name: str = Field(..., min_length=2, max_length=100)
+    guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
+    is_priority: bool = False
+
+
+class CreateServiceRequest(BaseModel):
+    service_name: str
+    estimated_time_min: int = Field(default=15, gt=0)
+    price: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+
+class UpdateServiceRequest(BaseModel):
+    service_name: str | None = None
+    estimated_time_min: int | None = Field(default=None, gt=0)
+    price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [
+                self.service_name,
+                self.estimated_time_min,
+                self.price,
+                self.is_active,
+            ]
+        ):
+            raise ValueError("At least one field is required to update.")
+
+        if self.service_name is not None and not self.service_name.strip():
+            raise ValueError("Service name cannot be empty.")
+
+        return self
+
+
+class CreateCounterRequest(BaseModel):
+    counter_name: str = Field(..., min_length=1, max_length=100)
+    status: Literal["OPEN", "CLOSED"] = "CLOSED"
+    current_staff_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_counter_name(self):
+        if not self.counter_name.strip():
+            raise ValueError("Counter name cannot be empty.")
+        self.counter_name = self.counter_name.strip()
+        return self
+
+
+class AddStaffRequest(BaseModel):
+    staff_user_id: int = Field(..., gt=0)
+    role_id: int = Field(..., gt=0)
+    salary: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+
+class UpdateStaffRequest(BaseModel):
+    role_id: int | None = Field(default=None, gt=0)
+    salary: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [self.role_id, self.salary, self.is_active]
+        ):
+            raise ValueError("At least one field is required to update.")
+        return self

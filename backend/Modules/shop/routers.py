@@ -1,0 +1,670 @@
+from datetime import date
+from fastapi import APIRouter, Body, Path, Depends, HTTPException, status, Query
+
+from Library.Security.gatekeeper import require_active_user
+from .models import (
+    CreateShopRequest,
+    UpdateShopRequest,
+    UpdateCounterRequest,
+    CallNextTokenRequest,
+    ManageTokenRequest,
+    WalkinTokenRequest,
+    CreateServiceRequest,
+    UpdateServiceRequest,
+    CreateCounterRequest,
+    AddStaffRequest,
+    UpdateStaffRequest,
+)
+from .utility import (
+    create_shop,
+    delete_shop,
+    update_shop,
+    get_active_shops,
+    get_shop_by_id,
+    search_open_shops,
+    get_tokens_by_shop_id,
+    get_counters_by_shop_id,
+    update_counter_assignment,
+    call_next_token,
+    manage_shop_token,
+    issue_walkin_token,
+    add_shop_service,
+    update_shop_service,
+    add_shop_counter,
+    add_shop_staff,
+    get_shop_staff,
+    update_shop_staff,
+    get_shop_services,
+)
+
+router = APIRouter()
+
+
+#create shop route---------------------------
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_shop_route(
+    data: CreateShopRequest,
+    user_id: int = Depends(require_active_user),
+):
+    result = create_shop(user_id, data.model_dump())
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An active owner account is required to create a shop.",
+        )
+
+    if result["status_code"] == 1:
+        return {
+            "status": "success",
+            "shop_id": result["shop_id"],
+            "message": result["message"],
+        }
+
+    if result["status_code"] == 0:
+        message = result["message"]
+
+        if message in {
+            "Maximum shop creation limit reached.",
+            "A shop with this name already exists for this owner.",
+            "Duplicate record detected. Shop creation rejected.",
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=message,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Shop creation failed due to a database error.",
+    )
+
+
+@router.patch("/{shop_id}")
+def update_shop_route(
+    data: UpdateShopRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    result = update_shop(user_id, shop_id, data.model_dump())
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An active owner account is required to update a shop.",
+        )
+
+    if result["status_code"] == 1:
+        return {
+            "status": "success",
+            "message": result["message"],
+        }
+
+    if result["status_code"] == 0:
+        message = result["message"]
+
+        if message == "Shop does not exist or does not belong to this owner.":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=message,
+            )
+
+        if (
+            "already exists" in message
+            or "Duplicate record detected" in message
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=message,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Shop update failed due to a database error.",
+    )
+
+
+# Deactivate shop route
+@router.delete("/{shop_id}")
+def delete_shop_route(
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    result = delete_shop(user_id, shop_id)
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An active owner account is required to deactivate a shop.",
+        )
+
+    if result["status_code"] == 1:
+        return {
+            "status": "success",
+            "message": result["message"],
+        }
+
+    if result["status_code"] == 0:
+        message = result["message"]
+
+        if message == "Shop does not exist or does not belong to this owner.":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=message,
+            )
+
+        if message == "Shop is already inactive.":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=message,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Shop deactivation failed due to a database error.",
+    )
+
+@router.get("/activeshops-by-pincode")
+def get_active_shops_route(
+    pincode: str = Query(
+        ...,
+        min_length=6,
+        max_length=6,
+        pattern=r"^\d{6}$",
+        description="6-digit Indian pincode",
+    ),
+):
+    result = get_active_shops(pincode)
+
+    status_code = result["status_code"]
+    message = result["message"]
+
+    if status_code == 1:
+        return {
+            "status": "success",
+            "message": message,
+            "shops": result["shops"],
+        }
+
+    if status_code == 0:
+        if message == "Pincode is required.":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=message,
+            )
+
+        if message == "Invalid pincode. Enter a valid 6-digit pincode.":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=message,
+            )
+
+        if message == "Invalid shop status detected. Inactive shops cannot have an open queue.":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=message,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=message or "Unable to retrieve active shops.",
+    )
+
+@router.get("/search")
+def search_open_shops_route(
+    location: str | None = Query(default=None, max_length=120),
+    search: str | None = Query(default=None, max_length=120),
+):
+    shops = search_open_shops(location, search)
+    return {"status": "success", "shops": shops}
+
+
+# Get shop details by id
+@router.get("/{shop_id}")
+def get_shop_by_id_route(shop_id: int = Path(..., gt=0)):
+    response = get_shop_by_id(shop_id)
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop not found")
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request")
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error")
+        )
+
+    return response
+
+
+@router.post("/{shop_id}/tokens", status_code=status.HTTP_201_CREATED)
+def issue_walkin_token_route(
+    data: WalkinTokenRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = issue_walkin_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=data.service_id,
+        guest_name=data.guest_name,
+        guest_phone=data.guest_phone,
+        is_priority=data.is_priority,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop or service not found"),
+        )
+    if response.get("status") == 409:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=response.get("message", "Conflict"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.get("/{shop_id}/tokens")
+def get_tokens_by_shop_id_route(
+    shop_id: int = Path(..., gt=0),
+    from_date: date = Query(..., description="Start date (YYYY-MM-DD)"),
+    to_date: date | None = Query(default=None, description="End date (YYYY-MM-DD)"),
+    user_id: int = Depends(require_active_user),
+):
+    response = get_tokens_by_shop_id(shop_id, user_id, from_date, to_date)
+
+    if response.get("status") == 403:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=response.get("message", "Forbidden"),
+        )
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop not found"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+@router.get("/{shop_id}/counters")
+def get_counters_by_shop_id_route(shop_id: int = Path(..., gt=0), user_id: int = Depends(require_active_user)):
+    response = get_counters_by_shop_id(shop_id, user_id)
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop not found")
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request")
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error")
+        )
+
+    return response
+
+
+@router.patch("/{shop_id}/counters/{counter_id}")
+def update_counter_assignment_route(
+    data: UpdateCounterRequest,
+    shop_id: int = Path(..., gt=0),
+    counter_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_counter_assignment(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_id=counter_id,
+        action=data.action,
+        staff_id=data.staff_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Counter not found"),
+        )
+    if response.get("status") == 409:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=response.get("message", "Counter is already occupied"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.post("/{shop_id}/tokens/call-next")
+def call_next_token_route(
+    shop_id: int = Path(..., gt=0),
+    data: CallNextTokenRequest | None = Body(default=None),
+    user_id: int = Depends(require_active_user),
+):
+    counter_id = data.counter_id if data else None
+    response = call_next_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_id=counter_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Shop or counter not found"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.patch("/{shop_id}/tokens/{token_id}")
+def manage_shop_token_route(
+    data: ManageTokenRequest,
+    shop_id: int = Path(..., gt=0),
+    token_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = manage_shop_token(
+        user_id=user_id,
+        shop_id=shop_id,
+        token_id=token_id,
+        action=data.action,
+        counter_id=data.counter_id,
+    )
+
+    if response.get("status") == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=response.get("message", "Token or shop not found"),
+        )
+    if response.get("status") == 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=response.get("message", "Bad request"),
+        )
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=response.get("message", "Internal server error"),
+        )
+
+    return response
+
+
+@router.post("/{shop_id}/services", status_code=status.HTTP_201_CREATED)
+def add_shop_service_route(
+    data: CreateServiceRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_name=data.service_name,
+        estimated_time_min=data.estimated_time_min,
+        price=data.price,
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
+
+    if response.get("status") == 409:
+        raise HTTPException(status_code=409, detail=response["message"])
+
+    if response.get("status") == 400:
+        raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 201:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/services/{service_id}")
+def update_shop_service_route(
+    data: UpdateServiceRequest,
+    shop_id: int = Path(..., gt=0),
+    service_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=service_id,
+        service_name=data.service_name,
+        estimated_time_min=data.estimated_time_min,
+        price=data.price,
+        is_active=data.is_active,
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
+
+    if response.get("status") == 409:
+        raise HTTPException(status_code=409, detail=response["message"])
+
+    if response.get("status") == 400:
+        raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 200:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.post("/{shop_id}/counters", status_code=status.HTTP_201_CREATED)
+def add_shop_counter_route(
+    data: CreateCounterRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_counter(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_name=data.counter_name,
+        counter_status=data.status,
+        current_staff_id=data.current_staff_id,
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to create counter."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.post("/{shop_id}/staff", status_code=status.HTTP_201_CREATED)
+def add_shop_staff_route(
+    data: AddStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = add_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_user_id=data.staff_user_id,
+        role_id=data.role_id,
+        salary=data.salary,
+    )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail={
+                "error": response.get("error"),
+                "message": response.get("message"),
+            },
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.get("/{shop_id}/staff")
+def get_shop_staff_route(
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = get_shop_staff(user_id=user_id, shop_id=shop_id)
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/staff/{staff_id}")
+def update_shop_staff_route(
+    data: UpdateStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    staff_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = update_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_id=staff_id,
+        role_id=data.role_id,
+        salary=data.salary,
+        is_active=data.is_active,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to update staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.get("/{shop_id}/services")
+def get_shop_services_route(
+    shop_id: int = Path(..., gt=0),
+    include_inactive: bool = Query(default=False),
+):
+    response = get_shop_services(
+        shop_id=shop_id,
+        include_inactive=include_inactive,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop services."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }

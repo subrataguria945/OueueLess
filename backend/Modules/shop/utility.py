@@ -1,0 +1,192 @@
+from .database import (
+    create_shop_for_owner,
+    update_shop_for_owner,
+    delete_shop_for_owner,
+    get_active_shops_by_pincode,
+    get_shop_by_id_indb,
+    get_open_shops,
+    get_tokens_by_shop_id_indb,
+    get_counters_by_shop_id_indb,
+    update_counter_assignment_indb,
+    call_next_token_indb,
+    manage_shop_token_indb,
+    issue_walkin_token_indb,
+    add_shop_service_indb,
+    update_shop_service_indb,
+    add_shop_counter_indb,
+    add_shop_staff_indb,
+    get_shop_staff_indb,
+    update_shop_staff_indb,
+    get_shop_services_indb,
+)
+
+
+# Utility functions for create shop operations for a specific owner
+def create_shop(user_id: int, data: dict):
+    return create_shop_for_owner(user_id, data)
+
+
+def update_shop(user_id: int, shop_id: int, data: dict):
+    return update_shop_for_owner(user_id, shop_id, data)
+
+
+def delete_shop(user_id: int, shop_id: int):
+    return delete_shop_for_owner(user_id, shop_id)
+
+
+def get_active_shops(pincode: str):
+    return get_active_shops_by_pincode(pincode)
+
+
+# Retrieve shop details by shop_id
+def get_shop_by_id(shop_id: int):
+    return get_shop_by_id_indb(shop_id)
+
+
+def search_open_shops(location: str | None, search: str | None):
+    return get_open_shops(location, search)
+
+def get_tokens_by_shop_id(shop_id: int, user_id: int, from_date: str | None, to_date: str | None):
+    return get_tokens_by_shop_id_indb(shop_id, user_id, from_date, to_date)
+
+def get_counters_by_shop_id(shop_id: int, user_id: int):
+    return get_counters_by_shop_id_indb(shop_id, user_id)
+
+
+def update_counter_assignment(
+    user_id: int,
+    shop_id: int,
+    counter_id: int,
+    action: str,
+    staff_id: int | None = None,
+):
+    return update_counter_assignment_indb(
+        user_id, shop_id, counter_id, action, staff_id
+    )
+
+
+def call_next_token(
+    user_id: int,
+    shop_id: int,
+    counter_id: int | None = None,
+):
+    return call_next_token_indb(user_id, shop_id, counter_id)
+
+
+def manage_shop_token(
+    user_id: int,
+    shop_id: int,
+    token_id: int,
+    action: str,
+    counter_id: int | None = None,
+):
+    return manage_shop_token_indb(
+        user_id, shop_id, token_id, action, counter_id
+    )
+
+
+def issue_walkin_token(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    guest_name: str,
+    guest_phone: str | None = None,
+    is_priority: bool = False,
+):
+    return issue_walkin_token_indb(
+        user_id, shop_id, service_id, guest_name, guest_phone, is_priority
+    )
+
+
+def add_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_name: str,
+    estimated_time_min: int,
+    price: float,
+):
+    return add_shop_service_indb(
+        user_id,
+        shop_id,
+        service_name,
+        estimated_time_min,
+        price,
+    )
+
+
+def update_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str | None = None,
+    estimated_time_min: int | None = None,
+    price=None,
+    is_active: bool | None = None,
+):
+    return update_shop_service_indb(
+        user_id,
+        shop_id,
+        service_id,
+        service_name,
+        estimated_time_min,
+        price,
+        is_active,
+    )
+
+
+def add_shop_counter(
+    user_id: int,
+    shop_id: int,
+    counter_name: str,
+    counter_status: str = "CLOSED",
+    current_staff_id: int | None = None,
+):
+    return add_shop_counter_indb(
+        user_id,
+        shop_id,
+        counter_name,
+        counter_status,
+        current_staff_id,
+    )
+
+
+def add_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    staff_user_id: int,
+    role_id: int,
+    salary,
+):
+    return add_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_user_id,
+        role_id,
+        salary,
+    )
+
+
+def get_shop_staff(user_id: int, shop_id: int):
+    return get_shop_staff_indb(user_id, shop_id)
+
+
+def update_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    staff_id: int,
+    role_id: int | None = None,
+    salary=None,
+    is_active: bool | None = None,
+):
+    return update_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_id,
+        role_id,
+        salary,
+        is_active,
+    )
+
+
+def get_shop_services(shop_id: int, include_inactive: bool = False):
+    return get_shop_services_indb(shop_id, include_inactive)
