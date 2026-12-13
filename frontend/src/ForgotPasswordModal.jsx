@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 const FORGOT_PASSWORD_API_URL =
   import.meta.env.VITE_FORGOT_PASSWORD_API_URL ||
-  "https://queueless-backend-b2qh.onrender.com/auth/password/forget";
+  "https://queueless-backend-b2qh.onrender.com/auth/password/forgot";
 
 const RESET_PASSWORD_API_URL =
   import.meta.env.VITE_RESET_PASSWORD_API_URL ||

@@ -1,5 +1,17 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { useNavigate } from "react-router";
+import { loadCachedCustomerShops, fetchCustomerShops } from "../shopUtils";
+import { safeCacheJson, hasCustomerSession, clearCustomerSession } from "../apiClient";
+import {
+  fetchCustomerProfileFromApi,
+  fetchCustomerBookingsFromApi,
+  updateCustomerProfileInApi,
+  bookCustomerTokenInApi,
+  cancelCustomerTokenInApi,
+  isActiveTokenStatus,
+  loadCustomerAccountBookings,
+  saveCustomerAccountBookings,
+} from "./customerApi";
 
 const CustomerContext = createContext(null);
 
@@ -28,8 +40,9 @@ export function CustomerProvider({ children }) {
   // ── 2. Sidebar Mobile Drawer State ────────────────────────────────
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // ── 3. Customer Profile ───────────────────────────────────────────
+  // ── 3. Customer Profile (Real authenticated user only, zero demo data) ─
   const [customerProfile, setCustomerProfile] = useState(() => {
+<<<<<<< Updated upstream
     try {
       const stored = localStorage.getItem("user") || sessionStorage.getItem("user");
       if (stored) {
@@ -59,201 +72,206 @@ export function CustomerProvider({ children }) {
   const updateProfile = (updatedFields) => {
     setCustomerProfile((prev) => {
       const next = { ...prev, ...updatedFields };
+=======
+    if (hasCustomerSession()) {
+>>>>>>> Stashed changes
       try {
         const stored = localStorage.getItem("user") || sessionStorage.getItem("user");
         if (stored) {
-          const userObj = JSON.parse(stored);
-          const merged = { ...userObj, ...updatedFields };
-          localStorage.setItem("user", JSON.stringify(merged));
+          const parsed = JSON.parse(stored);
+          let memberSince = "Recently";
+          if (parsed.joined_date) {
+            try {
+              const d = new Date(parsed.joined_date);
+              if (!isNaN(d.getTime())) {
+                memberSince = d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+              }
+            } catch {}
+          }
+          return {
+            id: parsed.user_id || parsed.id || null,
+            name: parsed.fullname || parsed.full_name || parsed.name || parsed.username || "",
+            email: parsed.email || "",
+            phone: parsed.phone || "",
+            avatarImg: parsed.profile_image || parsed.avatar || parsed.avatarImg || localStorage.getItem("customerAvatar") || null,
+            role: parsed.user_role || parsed.role || "Customer",
+            memberSince,
+          };
         }
       } catch {}
-      return next;
-    });
-    showToast("Profile details updated successfully!", "success");
-  };
-
-  // ── 4. Shops Data ─────────────────────────────────────────────────
-  const [shops] = useState([
-    {
-      id: 1,
-      name: "Apex Healthcare Clinic",
-      category: "health",
-      categoryLabel: "Healthcare",
-      location: "Park Circus, Kolkata",
-      currentServing: "#A-21",
-      currentToken: "#A-24",
-      estWait: "9 mins",
-      peopleInQueue: 4,
-      status: "open",
-      statusLabel: "Queue Active",
-      icon: "🏥",
-      rating: "4.8",
-      counters: ["Counter #01 - Registration", "Counter #02 - Doctor Chamber", "Counter #03 - Pharmacy"],
-      services: ["General Physician Consultation", "Routine Health Checkup", "Pediatric Care"],
-    },
-    {
-      id: 2,
-      name: "Urban Scissor Studio",
-      category: "salon",
-      categoryLabel: "Salon & Spa",
-      location: "Salt Lake Sector V, Kolkata",
-      currentServing: "#S-10",
-      currentToken: "#S-14",
-      estWait: "14 mins",
-      peopleInQueue: 3,
-      status: "open",
-      statusLabel: "Fast Moving",
-      icon: "✂️",
-      rating: "4.9",
-      counters: ["Stylist Station 1", "Stylist Station 2", "Spa Suite"],
-      services: ["Haircut & Styling", "Beard Trim & Grooming", "Head Massage & Spa"],
-    },
-    {
-      id: 3,
-      name: "Brew & Bite Artisan Café",
-      category: "dining",
-      categoryLabel: "Café & Dining",
-      location: "Ballygunge, Kolkata",
-      currentServing: "#B-07",
-      currentToken: "#B-09",
-      estWait: "4 mins",
-      peopleInQueue: 2,
-      status: "open",
-      statusLabel: "Tables Available",
-      icon: "☕",
-      rating: "4.7",
-      counters: ["Order Counter A", "Pickup Window B"],
-      services: ["Table Booking / Dine-In", "Takeaway Express Counter"],
-    },
-    {
-      id: 4,
-      name: "Metro Retail Mart",
-      category: "retail",
-      categoryLabel: "Supermarket",
-      location: "New Town, Kolkata",
-      currentServing: "#M-42",
-      currentToken: "#M-45",
-      estWait: "5 mins",
-      peopleInQueue: 3,
-      status: "open",
-      statusLabel: "Express Billing",
-      icon: "🛒",
-      rating: "4.6",
-      counters: ["Express Billing Counter #01", "Counter #02", "Self-Checkout"],
-      services: ["Express Grocery Checkout (Up to 10 items)", "Standard Supermarket Cart"],
-    },
-    {
-      id: 5,
-      name: "Prime Dental Care",
-      category: "health",
-      categoryLabel: "Dental Clinic",
-      location: "Gariahat, Kolkata",
-      currentServing: "#D-05",
-      currentToken: "#D-08",
-      estWait: "18 mins",
-      peopleInQueue: 3,
-      status: "open",
-      statusLabel: "Doctor In",
-      icon: "🦷",
-      rating: "4.9",
-      counters: ["Consultation Suite A", "Dental X-Ray Counter"],
-      services: ["Dental Cleaning & Checkup", "Root Canal Consultation", "Teeth Whitening"],
-    },
-    {
-      id: 6,
-      name: "First National Trust Bank",
-      category: "bank",
-      categoryLabel: "Banking & Teller",
-      location: "Dalhousie, Kolkata",
-      currentServing: "#N-38",
-      currentToken: "#N-42",
-      estWait: "10 mins",
-      peopleInQueue: 4,
-      status: "open",
-      statusLabel: "Counters Open",
-      icon: "🏦",
-      rating: "4.5",
-      counters: ["Cash Deposit Counter #01", "Account Services #02", "Forex / KYC Desk"],
-      services: ["Cash Deposit / Withdrawal", "Account Opening & KYC", "Loan Inquiry"],
-    },
-  ]);
-
-  // ── 5. Active Live Token Tracker State ────────────────────────────
-  const [activeToken, setActiveToken] = useState({
-    id: "TKN-1024",
-    tokenNumber: "#A-24",
-    shopId: 1,
-    shopName: "Apex Healthcare Clinic",
-    category: "Healthcare",
-    service: "General Physician Consultation",
-    counter: "Counter #02 - Doctor Chamber",
-    location: "Park Circus, Kolkata",
-    currentServing: "#A-21",
-    peopleAhead: 3,
-    estWaitMins: 9,
-    totalQueueLength: 12,
-    progressPct: 75,
-    status: "WAITING", // WAITING, SERVING, COMPLETED, CANCELLED
-    bookedAt: "Today, 10:15 AM",
-    date: new Date().toISOString().split("T")[0],
-    timeSlot: "10:30 AM - 11:00 AM",
-    qrCode: "QL-TKN-1024-APEX",
+    }
+    return {
+      id: null,
+      name: "",
+      email: "",
+      phone: "",
+      avatarImg: null,
+      role: "Customer",
+      memberSince: "Recently",
+    };
   });
 
-  // ── 6. Tokens History ─────────────────────────────────────────────
-  const [tokensHistory, setTokensHistory] = useState([
-    {
-      id: "TKN-1024",
-      tokenNumber: "#A-24",
-      shopId: 1,
-      shopName: "Apex Healthcare Clinic",
-      category: "Healthcare",
-      service: "General Physician Consultation",
-      counter: "Counter #02",
-      date: "Today, 10:15 AM",
-      status: "WAITING",
-      estWait: "9 mins",
-    },
-    {
-      id: "TKN-0988",
-      tokenNumber: "#S-12",
-      shopId: 2,
-      shopName: "Urban Scissor Studio",
-      category: "Salon & Spa",
-      service: "Haircut & Styling",
-      counter: "Stylist Station 1",
-      date: "Yesterday, 4:30 PM",
-      status: "COMPLETED",
-      estWait: "Served in 12 mins",
-    },
-    {
-      id: "TKN-0892",
-      tokenNumber: "#M-35",
-      shopId: 4,
-      shopName: "Metro Retail Mart",
-      category: "Supermarket",
-      service: "Express Grocery Checkout",
-      counter: "Express Counter 1",
-      date: "17 Nov 2026, 6:00 PM",
-      status: "COMPLETED",
-      estWait: "Served in 5 mins",
-    },
-    {
-      id: "TKN-0810",
-      tokenNumber: "#N-19",
-      shopId: 6,
-      shopName: "First National Trust Bank",
-      category: "Banking",
-      service: "Account KYC Update",
-      counter: "KYC Desk",
-      date: "12 Nov 2026, 11:20 AM",
-      status: "CANCELLED",
-      estWait: "User Cancelled",
-    },
-  ]);
+  const updateProfile = async (updatedFields) => {
+    try {
+      await updateCustomerProfileInApi({
+        fullname: updatedFields.name ?? updatedFields.fullname,
+        phone: updatedFields.phone,
+        address: updatedFields.address ?? updatedFields.location,
+        profile_image: updatedFields.avatarImg ?? updatedFields.profile_image,
+      });
+      setCustomerProfile((prev) => ({ ...prev, ...updatedFields }));
+      showToast("Profile details updated successfully!", "success");
+    } catch (err) {
+      showToast(err.message || "Failed to update profile details.", "error");
+    }
+  };
 
-  // ── 7. Favorite Shops ─────────────────────────────────────────────
-  const [favoriteShopIds, setFavoriteShopIds] = useState([1, 2]);
+  // ── 4. Shops Data (Real registered shops from backend API, zero guessed coords) ──
+  const [shops, setShops] = useState(() => loadCachedCustomerShops());
+
+  useEffect(() => {
+    let isMounted = true;
+    try {
+      localStorage.removeItem("ql_shop_coords_cache");
+    } catch {
+      // Ignore storage errors
+    }
+
+    const loadShops = async () => {
+      try {
+        const cleanList = await fetchCustomerShops();
+        if (isMounted && Array.isArray(cleanList) && cleanList.length > 0) {
+          setShops(cleanList);
+          safeCacheJson("ql_shops", cleanList);
+        }
+      } catch (err) {
+        console.warn("Could not load shops from backend API:", err);
+      }
+    };
+    loadShops();
+    const syncShops = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      loadShops();
+    };
+    const timerId = setInterval(syncShops, 15000);
+    window.addEventListener("focus", syncShops);
+    document.addEventListener("visibilitychange", syncShops);
+    return () => {
+      isMounted = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncShops);
+      document.removeEventListener("visibilitychange", syncShops);
+    };
+  }, []);
+
+  // ── 5. Active Live Token Tracker State (Real only) ──────────────────
+  const [activeToken, setActiveToken] = useState(() => {
+    if (!hasCustomerSession()) return null;
+    try {
+      const saved = localStorage.getItem("activeToken");
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {}
+    return loadCustomerAccountBookings().activeToken;
+  });
+
+  useEffect(() => {
+    if (hasCustomerSession() && activeToken) {
+      localStorage.setItem("activeToken", JSON.stringify(activeToken));
+    } else {
+      localStorage.removeItem("activeToken");
+    }
+  }, [activeToken]);
+
+  // ── 6. Tokens History (Real activity only) ──────────────────────────
+  const [tokensHistory, setTokensHistory] = useState(() => {
+    if (!hasCustomerSession()) return [];
+    try {
+      const saved = localStorage.getItem("customer_token_history");
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {}
+    return loadCustomerAccountBookings().history;
+  });
+
+  useEffect(() => {
+    if (hasCustomerSession()) {
+      localStorage.setItem("customer_token_history", JSON.stringify(tokensHistory));
+      saveCustomerAccountBookings({ activeToken, history: tokensHistory });
+    } else {
+      localStorage.removeItem("customer_token_history");
+    }
+  }, [activeToken, tokensHistory]);
+
+  // Sync customer profile & bookings from backend DB if APIs are available
+  useEffect(() => {
+    let active = true;
+    if (!hasCustomerSession()) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const syncAccountData = async () => {
+      const [profileRes, bookingsRes] = await Promise.all([
+        fetchCustomerProfileFromApi(),
+        fetchCustomerBookingsFromApi(),
+      ]);
+      if (!active) return;
+
+      if (profileRes.supported && profileRes.profile) {
+        setCustomerProfile((prev) => ({
+          ...prev,
+          id: profileRes.profile.userId ?? prev.id,
+          name: profileRes.profile.name || prev.name,
+          email: profileRes.profile.email || prev.email,
+          phone: profileRes.profile.phone || prev.phone,
+          avatarImg: profileRes.profile.avatar || prev.avatarImg,
+          role: profileRes.profile.role || prev.role,
+          memberSince: profileRes.profile.memberSince || prev.memberSince,
+        }));
+      }
+
+      if (bookingsRes.supported) {
+        setTokensHistory(bookingsRes.history);
+        setActiveToken(bookingsRes.activeToken);
+      }
+    };
+
+    syncAccountData();
+    const syncVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      syncAccountData();
+    };
+    const timerId = setInterval(syncVisible, 10000);
+    window.addEventListener("focus", syncVisible);
+    document.addEventListener("visibilitychange", syncVisible);
+    return () => {
+      active = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncVisible);
+      document.removeEventListener("visibilitychange", syncVisible);
+    };
+  }, []);
+
+  // ── 7. Favorite Shops (User saved only) ─────────────────────────────
+  const [favoriteShopIds, setFavoriteShopIds] = useState(() => {
+    if (!hasCustomerSession()) return [];
+    try {
+      const saved = localStorage.getItem("customer_favorite_shops");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    if (hasCustomerSession()) {
+      localStorage.setItem("customer_favorite_shops", JSON.stringify(favoriteShopIds));
+    } else {
+      localStorage.removeItem("customer_favorite_shops");
+    }
+  }, [favoriteShopIds]);
 
   const toggleFavoriteShop = (shopId) => {
     setFavoriteShopIds((prev) => {
@@ -267,33 +285,24 @@ export function CustomerProvider({ children }) {
     });
   };
 
-  // ── 8. Notification Center ────────────────────────────────────────
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: "Queue Alert: Turn Approaching!",
-      message: "You are only 3 persons away at Apex Healthcare Clinic. Please head toward Counter #02.",
-      time: "2 mins ago",
-      read: false,
-      type: "alert",
-    },
-    {
-      id: 2,
-      title: "Token Booked Successfully",
-      message: "Token #A-24 booked for General Physician Consultation.",
-      time: "15 mins ago",
-      read: true,
-      type: "success",
-    },
-    {
-      id: 3,
-      title: "Urban Scissor Studio",
-      message: "Your previous appointment on 18 Nov was completed.",
-      time: "1 day ago",
-      read: true,
-      type: "info",
-    },
-  ]);
+  // ── 8. Notification Center (Real notifications only) ────────────────
+  const [notifications, setNotifications] = useState(() => {
+    if (!hasCustomerSession()) return [];
+    try {
+      const saved = localStorage.getItem("customer_notifications");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    if (hasCustomerSession()) {
+      localStorage.setItem("customer_notifications", JSON.stringify(notifications));
+    } else {
+      localStorage.removeItem("customer_notifications");
+    }
+  }, [notifications]);
 
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
@@ -320,9 +329,16 @@ export function CustomerProvider({ children }) {
   const [selectedTokenForQr, setSelectedTokenForQr] = useState(null);
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [selectedTokenForCancel, setSelectedTokenForCancel] = useState(null);
+  const [isCancellingToken, setIsCancellingToken] = useState(false);
 
   const openBookModal = (shop = null, date = null) => {
-    setSelectedShopForBooking(shop || shops[0]);
+    const target = shop || shops[0] || null;
+    if (!target) {
+      showToast("No registered shops available to book right now.", "error");
+      return;
+    }
+    setSelectedShopForBooking(target);
     setSelectedDateForBooking(date || new Date().toISOString().split("T")[0]);
     setBookModalOpen(true);
   };
@@ -332,95 +348,144 @@ export function CustomerProvider({ children }) {
     setQrModalOpen(true);
   };
 
-  const openCancelModal = () => {
+  const openCancelModal = (token = null) => {
+    const target = token && typeof token === "object" ? token : activeToken;
+    if (!target) return;
+    setSelectedTokenForCancel(target);
     setCancelModalOpen(true);
   };
 
   // ── 11. Book Token Action ─────────────────────────────────────────
-  const handleConfirmBooking = ({ shopId, service, counter, date, timeSlot, notes }) => {
+  const handleConfirmBooking = async ({ shopId, serviceId, service, counter, queueInfo }) => {
     const targetShop = shops.find((s) => s.id === Number(shopId)) || shops[0];
-    const newTokenNum = `#${targetShop.name.charAt(0).toUpperCase()}-${Math.floor(10 + Math.random() * 89)}`;
-    const newId = `TKN-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!targetShop) {
+      showToast("No registered shop selected.", "error");
+      return;
+    }
 
-    const newToken = {
-      id: newId,
-      tokenNumber: newTokenNum,
-      shopId: targetShop.id,
-      shopName: targetShop.name,
-      category: targetShop.categoryLabel,
-      service: service || targetShop.services[0],
-      counter: counter || targetShop.counters[0],
-      location: targetShop.location,
-      currentServing: targetShop.currentServing,
-      peopleAhead: targetShop.peopleInQueue,
-      estWaitMins: parseInt(targetShop.estWait) || 10,
-      totalQueueLength: targetShop.peopleInQueue + 1,
-      progressPct: 15,
-      status: "WAITING",
-      bookedAt: "Just now",
-      date: date || new Date().toISOString().split("T")[0],
-      timeSlot: timeSlot || "11:00 AM - 11:30 AM",
-      qrCode: `QL-${newId}-${targetShop.name.replace(/\s+/g, "").toUpperCase()}`,
-      notes: notes || "",
-    };
+    try {
+      const result = await bookCustomerTokenInApi({
+        shop: targetShop,
+        serviceId,
+        service: service || targetShop.services?.[0] || "General Service",
+      });
 
-    setActiveToken(newToken);
-    setTokensHistory((prev) => [
-      {
-        id: newToken.id,
-        tokenNumber: newToken.tokenNumber,
-        shopId: newToken.shopId,
-        shopName: newToken.shopName,
-        category: newToken.category,
-        service: newToken.service,
-        counter: newToken.counter,
-        date: `Today, ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-        status: "WAITING",
-        estWait: `${newToken.estWaitMins} mins`,
-      },
-      ...prev,
-    ]);
+      if (!result.supported) {
+        setBookModalOpen(false);
+        showToast("Online booking API is not enabled on the server for this shop yet.", "info");
+        return;
+      }
 
-    setBookModalOpen(false);
-    showToast(`Token ${newToken.tokenNumber} booked successfully!`, "success");
+      if (result.token) {
+        const aheadFallback = Number(queueInfo?.waitingCount ?? targetShop.waitingCount ?? 0);
+        const booked = {
+          ...result.token,
+          shopAddress: targetShop.location || result.token.shopAddress,
+          counter: counter || result.token.counter,
+          peopleAhead:
+            result.token.peopleAhead && result.token.peopleAhead > 0
+              ? result.token.peopleAhead
+              : aheadFallback,
+          currentServing:
+            result.token.currentServing && result.token.currentServing !== "--"
+              ? result.token.currentServing
+              : queueInfo?.currentServing || targetShop.currentToken || "--",
+          estWaitMins:
+            result.token.estWaitMins ?? queueInfo?.estWaitMins ?? null,
+        };
+        setActiveToken(booked);
+        setTokensHistory((prev) => [booked, ...prev]);
+        openQrModal(booked);
 
-    // Add alert notification
-    setNotifications((prev) => [
-      {
-        id: Date.now(),
-        title: "New Token Booked!",
-        message: `Token ${newToken.tokenNumber} for ${targetShop.name} is confirmed. Track your live turn now.`,
-        time: "Just now",
-        read: false,
-        type: "success",
-      },
-      ...prev,
-    ]);
+        setNotifications((prev) => [
+          {
+            id: Date.now(),
+            title: "New Token Booked!",
+            message: `Token ${booked.tokenNumber} for ${targetShop.name} is confirmed (${booked.peopleAhead} ahead).`,
+            time: "Just now",
+            read: false,
+            type: "success",
+          },
+          ...prev,
+        ]);
+      }
+
+      setBookModalOpen(false);
+      showToast(`Token ${result.token?.tokenNumber || ""} booked successfully!`, "success");
+
+      const refreshed = await fetchCustomerBookingsFromApi();
+      if (refreshed.supported) {
+        setTokensHistory(refreshed.history);
+        if (refreshed.activeToken) {
+          setActiveToken(refreshed.activeToken);
+        }
+      }
+    } catch (err) {
+      showToast(err.message || "Could not book token.", "error");
+    }
   };
 
-  // ── 12. Cancel Active Token Action ────────────────────────────────
-  const handleCancelActiveToken = () => {
-    if (!activeToken) return;
-    const cancelledTokenNum = activeToken.tokenNumber;
+  // ── 12. Cancel Active / Selected Token Action ─────────────────────
+  const handleCancelActiveToken = async () => {
+    const targetToken = selectedTokenForCancel || activeToken;
+    if (!targetToken || isCancellingToken) return;
+    const cancelledTokenNum = targetToken.tokenNumber;
 
-    setTokensHistory((prev) =>
-      prev.map((t) => (t.id === activeToken.id ? { ...t, status: "CANCELLED", estWait: "Cancelled" } : t))
+    setIsCancellingToken(true);
+    try {
+      await cancelCustomerTokenInApi(targetToken.id);
+    } catch (err) {
+      setIsCancellingToken(false);
+      showToast(err.message || "Could not cancel token.", "error");
+      return;
+    }
+
+    const updatedHistory = tokensHistory.map((t) =>
+      String(t.id) === String(targetToken.id)
+        ? { ...t, status: "CANCELLED", estWait: "Cancelled" }
+        : t
     );
+    setTokensHistory(updatedHistory);
 
-    setActiveToken(null);
+    if (activeToken && String(activeToken.id) === String(targetToken.id)) {
+      const nextActive = updatedHistory.find((t) => isActiveTokenStatus(t?.status)) || null;
+      setActiveToken(nextActive);
+    }
+
     setCancelModalOpen(false);
+    setSelectedTokenForCancel(null);
+    setIsCancellingToken(false);
     showToast(`Token ${cancelledTokenNum} cancelled.`, "info");
+
+    try {
+      const refreshed = await fetchCustomerBookingsFromApi();
+      if (refreshed.supported) {
+        setTokensHistory(refreshed.history);
+        setActiveToken(refreshed.activeToken || null);
+      }
+    } catch {
+      // Keep optimistic cancelled state if refresh fails
+    }
   };
 
   // ── 13. Logout Handler ────────────────────────────────────────────
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("ql_admin_token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("role");
-    sessionStorage.clear();
+    clearCustomerSession();
+    setCustomerProfile({
+      id: null,
+      name: "",
+      email: "",
+      phone: "",
+      avatarImg: null,
+      role: "Customer",
+      memberSince: "Recently",
+    });
+    setActiveToken(null);
+    setTokensHistory([]);
+    setFavoriteShopIds([]);
+    setNotifications([]);
     showToast("Signed out successfully.", "info");
-    navigate("/login", { replace: true });
+    navigate("/", { replace: true });
   };
 
   return (
@@ -453,6 +518,8 @@ export function CustomerProvider({ children }) {
         openQrModal,
         cancelModalOpen,
         setCancelModalOpen,
+        selectedTokenForCancel,
+        isCancellingToken,
         openCancelModal,
         handleConfirmBooking,
         handleCancelActiveToken,

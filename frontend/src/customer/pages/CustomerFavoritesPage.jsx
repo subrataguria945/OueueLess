@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router";
 import { useCustomer } from "../CustomerContext";
+import { ShopAvatar } from "../../ShopAvatar";
 
 export function CustomerFavoritesPage() {
   const navigate = useNavigate();
@@ -25,7 +26,7 @@ export function CustomerFavoritesPage() {
             <div key={shop.id} className="cst-shop-card">
               <div className="cst-shop-card-head">
                 <div className="cst-shop-badge-and-name">
-                  <div className="cst-shop-avatar-icon">{shop.icon}</div>
+                  <ShopAvatar shop={shop} className="cst-shop-avatar-icon" />
                   <div>
                     <h3 className="cst-shop-name">{shop.name}</h3>
                     <span className="cst-shop-category">{shop.categoryLabel}</span>

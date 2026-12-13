@@ -4,7 +4,8 @@ import { ForgotPasswordModal } from "./ForgotPasswordModal";
 import { EmailOtpModal } from "./EmailOtpModal";
 import { initiateSignup, verifySignupOtp } from "./authApi";
 import { triggerGoogleSignIn } from "./googleAuth";
-import { checkIsAdmin, checkIsOwner, decodeJwt, formatName } from "./authRole";
+import { checkIsAdmin, checkIsOwner, checkIsStaff, decodeJwt, formatName } from "./authRole";
+import { clearTokens, clearCustomerSession, formatApiError } from "./apiClient";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
@@ -18,7 +19,7 @@ const LOGIN_API_URL =
 
 const FORGOT_PASSWORD_API_URL =
   import.meta.env.VITE_FORGOT_PASSWORD_API_URL ||
-  `${API_BASE}/auth/password/forget`;
+  `${API_BASE}/auth/password/forgot`;
 
 export function Login({
   initialMode = "login",
@@ -260,13 +261,7 @@ export function Login({
       if (checkIsAdmin({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
         window.location.href = "/admin";
       } else if (checkIsOwner({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("ql_admin_token");
-        localStorage.removeItem("user");
-        localStorage.removeItem("role");
-        localStorage.removeItem("refresh_token");
-        sessionStorage.clear();
-        setLoginError("Access restricted: Shop Owner accounts are not permitted to log in to this portal.");
+        window.location.href = "/owner";
       } else {
         window.location.href = "/";
       }
@@ -287,16 +282,26 @@ export function Login({
     });
 
     if (isOwner) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("ql_admin_token");
-      localStorage.removeItem("user");
-      localStorage.removeItem("role");
-      localStorage.removeItem("refresh_token");
-      sessionStorage.clear();
-      showTemporaryError(
-        "Access restricted: Shop Owner accounts are not permitted to log in to this portal. Please contact the administrator.",
-        6000
-      );
+      if (token) {
+        localStorage.setItem("token", token);
+        sessionStorage.setItem("token", token);
+        if (user?.refresh_token) {
+          localStorage.setItem("refresh_token", user.refresh_token);
+          sessionStorage.setItem("refresh_token", user.refresh_token);
+        }
+      }
+      const ownerUser = user || {
+        email: user?.email || "owner@queueless.com",
+        name: user?.name || "Shop Owner",
+        role: "OWNER",
+        user_role: 3,
+      };
+      localStorage.setItem("user", JSON.stringify(ownerUser));
+      localStorage.setItem("role", "OWNER");
+      setLoginSuccess(message || "Shop Owner login successful! Redirecting to dashboard...");
+      setTimeout(() => {
+        window.location.href = "/owner";
+      }, 700);
       return;
     }
 
@@ -309,6 +314,7 @@ export function Login({
     });
 
     if (!isAdmin) {
+      clearCustomerSession();
       if (token) {
         localStorage.setItem("token", token);
         sessionStorage.setItem("token", token);
@@ -325,9 +331,9 @@ export function Login({
       };
       localStorage.setItem("user", JSON.stringify(customerUser));
       localStorage.setItem("role", "CUSTOMER");
-      setLoginSuccess(message || "Customer login successful! Redirecting to profile...");
+      setLoginSuccess(message || "Customer login successful! Redirecting to home...");
       setTimeout(() => {
-        window.location.href = "/profile";
+        window.location.href = "/";
       }, 700);
       return;
     }
@@ -440,21 +446,183 @@ export function Login({
         });
 
         if (isOwner) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("ql_admin_token");
-          localStorage.removeItem("user");
-          localStorage.removeItem("role");
-          localStorage.removeItem("refresh_token");
-          sessionStorage.clear();
+          const ownerFullname =
+            data.fullname ||
+            data.full_name ||
+            data.name ||
+            returnedUser?.fullname ||
+            returnedUser?.full_name ||
+            returnedUser?.name ||
+            jwtPayload?.name ||
+            cleanEmail.split("@")[0];
+
+          const ownerUser = {
+            id: data.user_id ?? data.id ?? returnedUser?.user_id ?? returnedUser?.id ?? jwtPayload?.user_id ?? null,
+            user_id: data.user_id ?? data.id ?? returnedUser?.user_id ?? returnedUser?.id ?? jwtPayload?.user_id ?? null,
+            owner_id:
+              data.owner_id ??
+              data.ownerid ??
+              data.ownerId ??
+              data.owner?.owner_id ??
+              data.owner?.ownerid ??
+              returnedUser?.owner_id ??
+              returnedUser?.ownerid ??
+              jwtPayload?.owner_id ??
+              jwtPayload?.ownerid ??
+              null,
+            fullname: ownerFullname,
+            full_name: ownerFullname,
+            name: formatName(ownerFullname),
+            email: data.email || returnedUser?.email || jwtPayload?.email || cleanEmail,
+            phone: data.phone || returnedUser?.phone || "",
+            address: data.address || returnedUser?.address || "",
+            profile_image: data.profile_image || returnedUser?.profile_image || null,
+            joined_date: data.joined_date || returnedUser?.joined_date || null,
+            role: "OWNER",
+            user_role: roleCandidate || 3,
+          };
+
+          clearCustomerSession();
+          if (token) {
+            if (rememberMe) {
+              localStorage.setItem("token", token);
+              if (refreshToken) localStorage.setItem("refresh_token", refreshToken);
+            } else {
+              sessionStorage.setItem("token", token);
+              if (refreshToken) sessionStorage.setItem("refresh_token", refreshToken);
+            }
+          }
+
+          const ownerPayload = JSON.stringify(ownerUser);
+          if (rememberMe) {
+            localStorage.setItem("user", ownerPayload);
+            localStorage.setItem("role", "OWNER");
+          } else {
+            sessionStorage.setItem("user", ownerPayload);
+            sessionStorage.setItem("role", "OWNER");
+          }
+
           setIsLoginLoading(false);
-          showTemporaryError(
-            "Access restricted: Shop Owner accounts are not permitted to log in to this portal. Please contact the administrator.",
-            6000
-          );
+          setLoginSuccess(`Shop Owner login successful! Welcome, ${ownerFullname}`);
+          setTimeout(() => {
+            window.location.href = "/owner";
+          }, 600);
           return;
         }
 
-        // 2. Check if the authenticated account is an Administrator
+        // 2. Check if the authenticated account is Counter Staff
+        const isStaff = checkIsStaff({
+          data,
+          token,
+          user: returnedUser,
+          user_role: roleCandidate,
+          role: roleStrCandidate,
+          email: cleanEmail,
+        });
+
+        if (isStaff) {
+          const staffFullname =
+            data.fullname ||
+            data.full_name ||
+            data.name ||
+            returnedUser?.fullname ||
+            returnedUser?.full_name ||
+            returnedUser?.name ||
+            jwtPayload?.name ||
+            cleanEmail.split("@")[0];
+
+          const staffInfo =
+            data.staff_info ||
+            returnedUser?.staff_info ||
+            data.data?.staff_info ||
+            null;
+
+          const staffUser = {
+            id: data.user_id ?? data.id ?? returnedUser?.user_id ?? returnedUser?.id ?? jwtPayload?.user_id ?? null,
+            user_id: data.user_id ?? data.id ?? returnedUser?.user_id ?? returnedUser?.id ?? jwtPayload?.user_id ?? null,
+            staff_id:
+              staffInfo?.staff_id ??
+              data.staff_id ??
+              data.staffid ??
+              data.staff?.staff_id ??
+              data.data?.staff_id ??
+              returnedUser?.staff_id ??
+              returnedUser?.staffid ??
+              jwtPayload?.staff_id ??
+              null,
+            shop_id:
+              staffInfo?.shop_id ??
+              data.shop_id ??
+              data.shopid ??
+              data.assigned_shop_id ??
+              data.shop?.shop_id ??
+              data.staff?.shop_id ??
+              data.data?.shop_id ??
+              returnedUser?.shop_id ??
+              returnedUser?.shopid ??
+              returnedUser?.assigned_shop_id ??
+              returnedUser?.shop?.shop_id ??
+              jwtPayload?.shop_id ??
+              jwtPayload?.shopid ??
+              jwtPayload?.assigned_shop_id ??
+              null,
+            shop_name:
+              staffInfo?.shop_name ??
+              data.shop_name ??
+              returnedUser?.shop_name ??
+              null,
+            counter_id:
+              staffInfo?.current_counter_id ??
+              data.counter_id ??
+              data.staff?.counter_id ??
+              returnedUser?.counter_id ??
+              jwtPayload?.counter_id ??
+              null,
+            staff_info: staffInfo,
+            fullname: staffFullname,
+            full_name: staffFullname,
+            name: formatName(staffFullname),
+            email: data.email || returnedUser?.email || jwtPayload?.email || cleanEmail,
+            phone: data.phone || returnedUser?.phone || "",
+            profile_image: data.profile_image || returnedUser?.profile_image || null,
+            role: "STAFF",
+            user_role: roleCandidate || 4,
+          };
+
+          clearCustomerSession();
+          if (token) {
+            if (rememberMe) {
+              localStorage.setItem("token", token);
+              if (refreshToken) localStorage.setItem("refresh_token", refreshToken);
+            } else {
+              sessionStorage.setItem("token", token);
+              if (refreshToken) sessionStorage.setItem("refresh_token", refreshToken);
+            }
+          }
+
+          const staffPayload = JSON.stringify(staffUser);
+          if (rememberMe) {
+            localStorage.setItem("user", staffPayload);
+            localStorage.setItem("role", "STAFF");
+          } else {
+            sessionStorage.setItem("user", staffPayload);
+            sessionStorage.setItem("role", "STAFF");
+          }
+          if (staffUser.shop_id) {
+            localStorage.setItem("ql_staff_shop_id", String(staffUser.shop_id));
+          } else {
+            localStorage.removeItem("ql_staff_shop_id");
+          }
+
+          setIsLoginLoading(false);
+          setLoginSuccess(`Staff login successful! Welcome, ${staffFullname}`);
+          setTimeout(() => {
+            window.location.href = "/staff";
+          }, 600);
+          return;
+        }
+
+        // 3. Check if the authenticated account is an Administrator
         const isAdmin = checkIsAdmin({
           data,
           token,
@@ -524,6 +692,7 @@ export function Login({
             user_role: data.user_role || returnedUser?.user_role || "Customer",
           };
 
+          clearCustomerSession();
           if (token) {
             if (rememberMe) {
               localStorage.setItem("token", token);
@@ -552,7 +721,7 @@ export function Login({
           setIsLoginLoading(false);
           setLoginSuccess(`Customer login successful! Welcome, ${userFullname}`);
           setTimeout(() => {
-            window.location.href = "/profile";
+            window.location.href = "/";
           }, 600);
           return;
         }
@@ -564,6 +733,7 @@ export function Login({
           user_role: 1,
         };
 
+        clearTokens();
         if (token) {
           if (rememberMe) {
             localStorage.setItem("token", token);
@@ -595,7 +765,7 @@ export function Login({
           window.location.href = "/admin";
         }, 600);
       } else {
-        const rawError = data.error || data.message || data.detail || "";
+        const rawError = formatApiError(data, "");
         const lower = String(rawError).toLowerCase();
         let formattedMessage = "Unable to sign in. Please verify your email and password.";
 

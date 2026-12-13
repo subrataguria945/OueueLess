@@ -1,19 +1,27 @@
-import React from "react";
 import { useCustomer } from "../CustomerContext";
 
 export function CancelTokenModal() {
-  const { cancelModalOpen, setCancelModalOpen, activeToken, handleCancelActiveToken } = useCustomer();
+  const {
+    cancelModalOpen,
+    setCancelModalOpen,
+    selectedTokenForCancel,
+    activeToken,
+    isCancellingToken,
+    handleCancelActiveToken,
+  } = useCustomer();
 
-  if (!cancelModalOpen || !activeToken) return null;
+  const targetToken = selectedTokenForCancel || activeToken;
+  if (!cancelModalOpen || !targetToken) return null;
 
   return (
-    <div className="cst-modal-backdrop" onClick={() => setCancelModalOpen(false)}>
+    <div className="cst-modal-backdrop" onClick={() => !isCancellingToken && setCancelModalOpen(false)}>
       <div className="cst-modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="cst-modal-header">
           <h3 className="cst-modal-title">Cancel Queue Token</h3>
           <button
             type="button"
             className="cst-modal-close-btn"
+            disabled={isCancellingToken}
             onClick={() => setCancelModalOpen(false)}
           >
             ✕
@@ -23,7 +31,7 @@ export function CancelTokenModal() {
         <div className="cst-modal-body">
           <p style={{ margin: "0 0 12px", fontSize: "14px", lineHeight: "1.5", color: "var(--cst-text)" }}>
             Are you sure you want to cancel your active token{" "}
-            <strong>{activeToken.tokenNumber}</strong> for <strong>{activeToken.shopName}</strong>?
+            <strong>{targetToken.tokenNumber}</strong> for <strong>{targetToken.shopName}</strong>?
           </p>
           <div
             style={{
@@ -43,6 +51,7 @@ export function CancelTokenModal() {
           <button
             type="button"
             className="cst-btn-modal-cancel"
+            disabled={isCancellingToken}
             onClick={() => setCancelModalOpen(false)}
           >
             Keep Token
@@ -51,9 +60,10 @@ export function CancelTokenModal() {
             type="button"
             className="cst-btn-modal-submit"
             style={{ background: "#ef4444" }}
+            disabled={isCancellingToken}
             onClick={handleCancelActiveToken}
           >
-            Yes, Cancel Token
+            {isCancellingToken ? "Cancelling..." : "Yes, Cancel Token"}
           </button>
         </div>
       </div>

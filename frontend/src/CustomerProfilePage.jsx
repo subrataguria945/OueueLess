@@ -1,7 +1,24 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { AdminImageCropModal } from "./AdminImageCropModal";
-import { checkIsOwner, formatMemberSince, formatName } from "./authRole";
+import { checkIsAdmin, checkIsOwner, formatMemberSince, formatName } from "./authRole";
+import {
+  EMPTY_CUSTOMER_PROFILE,
+  hasCustomerSession,
+  clearCustomerSession,
+} from "./apiClient";
+import {
+  fetchCustomerProfileFromApi,
+  fetchCustomerBookingsFromApi,
+  updateCustomerProfileInApi,
+  changeCustomerPasswordInApi,
+  cancelCustomerTokenInApi,
+  isActiveTokenStatus,
+  persistUpdatedCustomerUser,
+  loadCustomerAccountBookings,
+  saveCustomerAccountBookings,
+} from "./customer/customerApi";
+import { TokenQrCode } from "./customer/components/TokenQrCode";
 import "./CustomerHome.css";
 
 export function CustomerProfilePage() {
@@ -35,12 +52,28 @@ export function CustomerProfilePage() {
     };
   }, []);
 
+<<<<<<< Updated upstream
   const [currentUser, setCurrentUser] = useState(null);
+=======
+  const [currentUser, setCurrentUser] = useState(() => {
+    if (!hasCustomerSession()) return null;
+    try {
+      const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
+      if (userStr) {
+        return JSON.parse(userStr);
+      }
+    } catch { }
+    return null;
+  });
+>>>>>>> Stashed changes
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState(null);
 
-  // Profile Data - purely from real logged-in customer data, ZERO demo data
+  // Profile Data - purely from real logged-in customer data, ZERO stale/demo data
   const [profileData, setProfileData] = useState(() => {
+    if (!hasCustomerSession()) {
+      return { ...EMPTY_CUSTOMER_PROFILE };
+    }
     let name = "";
     let email = "";
     let phone = "";
@@ -76,9 +109,10 @@ export function CustomerProfilePage() {
         role = u.user_role || u.role || "Customer";
         userId = u.user_id || u.id || null;
       }
-    } catch {}
+    } catch { }
 
     return {
+      ...EMPTY_CUSTOMER_PROFILE,
       userId,
       name,
       fullname: name,
@@ -90,29 +124,42 @@ export function CustomerProfilePage() {
       role: role === "Customer" || role === "CUSTOMER" ? "Customer" : role,
       joined_date: joined,
       memberSince: joined ? formatMemberSince(joined) : "Recently",
-      smsAlerts: true,
-      whatsappUpdates: true,
-      soundAlerts: true,
     };
   });
 
   // Active Token
   const [activeToken, setActiveToken] = useState(() => {
+    if (!hasCustomerSession()) return null;
     try {
       const saved = localStorage.getItem("activeToken");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return null;
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch { }
+    return loadCustomerAccountBookings().activeToken;
   });
 
   // Token Booking History - purely from real customer activity, zero demo data
   const [tokenHistory, setTokenHistory] = useState(() => {
+    if (!hasCustomerSession()) return [];
     try {
       const saved = localStorage.getItem("customer_token_history");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch { }
+    return loadCustomerAccountBookings().history;
   });
+
+  useEffect(() => {
+    if (hasCustomerSession() && currentUser) {
+      localStorage.setItem("customer_token_history", JSON.stringify(tokenHistory));
+      if (activeToken) {
+        localStorage.setItem("activeToken", JSON.stringify(activeToken));
+      } else {
+        localStorage.removeItem("activeToken");
+      }
+      saveCustomerAccountBookings({ activeToken, history: tokenHistory });
+    }
+  }, [activeToken, tokenHistory, currentUser]);
 
   // Security Form
   const [passwordForm, setPasswordForm] = useState({
@@ -124,6 +171,8 @@ export function CustomerProfilePage() {
   // Modals
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelTargetToken, setCancelTargetToken] = useState(null);
+  const [isCancellingToken, setIsCancellingToken] = useState(false);
 
   // Toast
   const [toast, setToast] = useState({ message: "", type: "success", visible: false });
@@ -136,25 +185,48 @@ export function CustomerProfilePage() {
   };
 
   useEffect(() => {
+    let active = true;
     const token = localStorage.getItem("token") || sessionStorage.getItem("token");
     const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
 
-    if (token && userStr) {
-      try {
-        const u = JSON.parse(userStr);
-        if (checkIsOwner({ user: u, token })) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("ql_admin_token");
-          localStorage.removeItem("user");
-          localStorage.removeItem("role");
-          localStorage.removeItem("refresh_token");
-          sessionStorage.clear();
-          navigate("/login", { replace: true });
-          return;
-        }
-        setCurrentUser(u);
+    if (!token || !userStr) {
+      clearCustomerSession();
+      navigate("/", { replace: true });
+      return () => {
+        active = false;
+      };
+    }
+
+    try {
+      const u = JSON.parse(userStr);
+      const role = localStorage.getItem("role") || sessionStorage.getItem("role") || u?.role;
+      if (checkIsAdmin({ user: u, role, token, email: u?.email })) {
+        navigate("/admin", { replace: true });
+        return () => {
+          active = false;
+        };
+      }
+      if (checkIsOwner({ user: u, role, token, email: u?.email })) {
+        navigate("/owner", { replace: true });
+        return () => {
+          active = false;
+        };
+      }
+    } catch {
+      // Ignore malformed stored user
+    }
+
+    const syncCustomerDetails = async () => {
+      const [profileRes, bookingsRes] = await Promise.all([
+        fetchCustomerProfileFromApi(),
+        fetchCustomerBookingsFromApi(),
+      ]);
+      if (!active) return;
+
+      if (profileRes.supported && profileRes.profile) {
         setProfileData((prev) => ({
           ...prev,
+<<<<<<< Updated upstream
           userId: u.user_id || u.id || prev.userId,
           name: u.fullname || u.name || prev.name,
           fullname: u.fullname || u.name || prev.fullname,
@@ -165,11 +237,33 @@ export function CustomerProfilePage() {
           avatar: u.profile_image || u.avatar || localStorage.getItem("customerAvatar") || prev.avatar,
           role: u.user_role || u.role || prev.role,
           memberSince: u.joined_date ? formatMemberSince(u.joined_date) : prev.memberSince,
+=======
+          ...profileRes.profile,
+>>>>>>> Stashed changes
         }));
-      } catch {}
-    } else {
-      setCurrentUser(null);
-    }
+      }
+
+      if (bookingsRes.supported) {
+        setTokenHistory(bookingsRes.history);
+        setActiveToken(bookingsRes.activeToken);
+        localStorage.setItem("customer_token_history", JSON.stringify(bookingsRes.history));
+      }
+    };
+
+    syncCustomerDetails();
+    const syncVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      syncCustomerDetails();
+    };
+    const timerId = setInterval(syncVisible, 15000);
+    window.addEventListener("focus", syncVisible);
+    document.addEventListener("visibilitychange", syncVisible);
+    return () => {
+      active = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncVisible);
+      document.removeEventListener("visibilitychange", syncVisible);
+    };
   }, [navigate]);
 
   const handlePhotoSelect = (e) => {
@@ -188,51 +282,52 @@ export function CustomerProfilePage() {
     e.target.value = "";
   };
 
-  const handleCropComplete = (croppedDataUrl) => {
+  const handleCropComplete = async (croppedDataUrl) => {
     setProfileData((prev) => ({ ...prev, avatar: croppedDataUrl }));
     localStorage.setItem("customerAvatar", croppedDataUrl);
-    try {
-      const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-      if (userStr) {
-        const u = JSON.parse(userStr);
-        u.avatar = croppedDataUrl;
-        localStorage.setItem("user", JSON.stringify(u));
-        setCurrentUser(u);
-      }
-    } catch {}
+    persistUpdatedCustomerUser({ avatar: croppedDataUrl, profile_image: croppedDataUrl });
     setCropModalOpen(false);
-    showToast("Profile photo updated successfully!", "success");
+    try {
+      await updateCustomerProfileInApi({ profile_image: croppedDataUrl });
+      showToast("Profile photo updated successfully!", "success");
+    } catch (err) {
+      showToast(err.message || "Saved locally, but could not sync photo to server.", "error");
+    }
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     try {
-      const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-      let u = {};
-      if (userStr) {
-        try { u = JSON.parse(userStr); } catch {}
-      }
-      const updatedUser = {
-        ...u,
+      await updateCustomerProfileInApi({
         fullname: profileData.name,
-        name: profileData.name,
-        email: profileData.email,
         phone: profileData.phone,
         address: profileData.location,
-        location: profileData.location,
-        avatar: profileData.avatar,
         profile_image: profileData.avatar,
-      };
-      localStorage.setItem("user", JSON.stringify(updatedUser));
-      setCurrentUser(updatedUser);
-    } catch {}
-    showToast("Profile details saved successfully!", "success");
+      });
+      setCurrentUser((prev) =>
+        prev
+          ? {
+            ...prev,
+            fullname: profileData.name,
+            name: profileData.name,
+            phone: profileData.phone,
+            address: profileData.location,
+            location: profileData.location,
+            avatar: profileData.avatar,
+            profile_image: profileData.avatar,
+          }
+          : prev
+      );
+      showToast("Profile details saved to your account!", "success");
+    } catch (err) {
+      showToast(err.message || "Failed to save profile details.", "error");
+    }
   };
 
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (!passwordForm.newPass || !passwordForm.confirmPass) {
-      showToast("Please enter new password and confirmation.", "error");
+    if (!passwordForm.current || !passwordForm.newPass || !passwordForm.confirmPass) {
+      showToast("Please fill current password, new password, and confirmation.", "error");
       return;
     }
     if (passwordForm.newPass.length < 6) {
@@ -243,31 +338,84 @@ export function CustomerProfilePage() {
       showToast("New passwords do not match.", "error");
       return;
     }
-    setPasswordForm({ current: "", newPass: "", confirmPass: "" });
-    showToast("Password changed successfully!", "success");
+    try {
+      await changeCustomerPasswordInApi({
+        email: currentUser?.email || profileData.email,
+        oldpassword: passwordForm.current,
+        newpassword: passwordForm.newPass,
+      });
+      setPasswordForm({ current: "", newPass: "", confirmPass: "" });
+      showToast("Password changed successfully!", "success");
+    } catch (err) {
+      showToast(err.message || "Could not change password.", "error");
+    }
   };
 
-  const handleCancelActiveToken = () => {
-    if (activeToken) {
-      setTokenHistory((prev) =>
-        prev.map((t) => (t.id === activeToken.id ? { ...t, status: "CANCELLED" } : t))
-      );
+  const openCancelModalFor = (targetTok = activeToken) => {
+    if (!targetTok) return;
+    setCancelTargetToken(targetTok);
+    setCancelModalOpen(true);
+  };
+
+  const handleCancelActiveToken = async () => {
+    const targetToken = cancelTargetToken || activeToken;
+    if (!targetToken || isCancellingToken) return;
+
+    setIsCancellingToken(true);
+    try {
+      await cancelCustomerTokenInApi(targetToken.id);
+    } catch (err) {
+      setIsCancellingToken(false);
+      showToast(err.message || "Could not cancel token.", "error");
+      return;
     }
-    setActiveToken(null);
-    localStorage.removeItem("activeToken");
+
+    const updatedHistory = (tokenHistory || []).map((t) =>
+      String(t.id) === String(targetToken.id)
+        ? { ...t, status: "CANCELLED", estWait: "Cancelled" }
+        : t
+    );
+    setTokenHistory(updatedHistory);
+
+    if (activeToken && String(activeToken.id) === String(targetToken.id)) {
+      const nextActive = updatedHistory.find((t) => isActiveTokenStatus(t?.status)) || null;
+      setActiveToken(nextActive);
+      if (nextActive) {
+        localStorage.setItem("activeToken", JSON.stringify(nextActive));
+      } else {
+        localStorage.removeItem("activeToken");
+      }
+    }
+
     setCancelModalOpen(false);
-    showToast("Active token was cancelled.", "info");
+    setCancelTargetToken(null);
+    setIsCancellingToken(false);
+    showToast(`Token ${targetToken.tokenNumber || ""} cancelled.`, "info");
+
+    try {
+      const refreshed = await fetchCustomerBookingsFromApi();
+      if (refreshed.supported) {
+        setTokenHistory(refreshed.history);
+        setActiveToken(refreshed.activeToken || null);
+      }
+    } catch {
+      // Keep local optimistic state if refresh fails
+    }
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("ql_admin_token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("role");
-    sessionStorage.clear();
+    clearCustomerSession();
+    setCurrentUser(null);
+    setProfileData({ ...EMPTY_CUSTOMER_PROFILE });
+    setActiveToken(null);
+    setTokenHistory([]);
     showToast("Signed out successfully.", "info");
     navigate("/", { replace: true });
   };
+
+  if (!currentUser) {
+    return null;
+  }
 
   const customerFullName = formatName(
     currentUser?.fullname ||
@@ -542,7 +690,7 @@ export function CustomerProfilePage() {
                     className="ql-profile-avatar-img"
                   />
                 ) : (
-                  <span>{profileData.name.charAt(0).toUpperCase()}</span>
+                  <span>{String(profileData.name || customerFullName || "C").charAt(0).toUpperCase()}</span>
                 )}
                 <button
                   type="button"
@@ -588,7 +736,7 @@ export function CustomerProfilePage() {
               className={`ql-profile-tab-button ${activeTab === "tokens" ? "active" : ""}`}
               onClick={() => setActiveTab("tokens")}
             >
-              <span>🎟️ My Bookings &amp; Queue ({tokenHistory.length + (activeToken ? 1 : 0)})</span>
+              <span>🎟️ My Bookings &amp; Queue ({(Array.isArray(tokenHistory) ? tokenHistory.length : 0) + (activeToken ? 1 : 0)})</span>
             </button>
             <button
               type="button"
@@ -723,7 +871,7 @@ export function CustomerProfilePage() {
                         ● Live Active Token
                       </span>
                       <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#1665d8" }}>
-                        Est. Wait: ~{activeToken.estWaitMins} mins
+                        Est. Wait: {activeToken.estWaitMins ? `~${activeToken.estWaitMins} mins` : "--"}
                       </span>
                     </div>
 
@@ -755,7 +903,7 @@ export function CustomerProfilePage() {
                       <button
                         type="button"
                         className="ql-btn-cancel-token"
-                        onClick={() => setCancelModalOpen(true)}
+                        onClick={() => openCancelModalFor(activeToken)}
                       >
                         Cancel Token
                       </button>
@@ -792,7 +940,10 @@ export function CustomerProfilePage() {
                 </h3>
 
                 {tokenHistory && tokenHistory.length > 0 ? (
-                  tokenHistory.map((item) => (
+                  tokenHistory.map((item) => {
+                    const itemActive = isActiveTokenStatus(item.status);
+                    const itemCancellable = itemActive && String(item.status || "").toUpperCase() !== "SERVING";
+                    return (
                     <div key={item.id} className="ql-profile-booking-card">
                       <div className="ql-profile-booking-left">
                         <div className="ql-profile-token-pill">{item.tokenNumber}</div>
@@ -803,20 +954,31 @@ export function CustomerProfilePage() {
                       </div>
                       <div className="ql-profile-booking-right">
                         <span
-                          className={`ql-booking-status-badge ${
-                            item.status === "COMPLETED"
-                              ? "completed"
-                              : item.status === "ACTIVE"
+                          className={`ql-booking-status-badge ${item.status === "COMPLETED"
+                            ? "completed"
+                            : itemActive
                               ? "active"
                               : "cancelled"
-                          }`}
+                            }`}
                         >
                           ● {item.status}
                         </span>
-                        <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
+                        {itemCancellable ? (
+                          <button
+                            type="button"
+                            className="ql-btn-cancel-token"
+                            style={{ borderColor: "#fecaca", color: "#dc2626", padding: "4px 10px", fontSize: "11.5px" }}
+                            onClick={() => openCancelModalFor(item)}
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
+                        )}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div
                     style={{
@@ -856,7 +1018,7 @@ export function CustomerProfilePage() {
                   <input
                     type="checkbox"
                     checked={profileData.smsAlerts}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     style={{ width: "20px", height: "20px", cursor: "pointer" }}
                   />
                 </div>
@@ -874,7 +1036,7 @@ export function CustomerProfilePage() {
                   <input
                     type="checkbox"
                     checked={profileData.whatsappUpdates}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     style={{ width: "20px", height: "20px", cursor: "pointer" }}
                   />
                 </div>
@@ -892,7 +1054,7 @@ export function CustomerProfilePage() {
                   <input
                     type="checkbox"
                     checked={profileData.soundAlerts}
-                    onChange={() => {}}
+                    onChange={() => { }}
                     style={{ width: "20px", height: "20px", cursor: "pointer" }}
                   />
                 </div>
@@ -1009,30 +1171,7 @@ export function CustomerProfilePage() {
                 <h4 className="ql-qr-shop-name">{activeToken.shopName}</h4>
 
                 <div className="ql-qr-box">
-                  <svg viewBox="0 0 100 100" width="100%" height="100%" fill="#0b192c">
-                    <rect x="5" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="9" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="13" y="13" width="10" height="10" fill="#1665d8" />
-                    <rect x="69" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="73" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="77" y="13" width="10" height="10" fill="#1665d8" />
-                    <rect x="5" y="69" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="9" y="73" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="13" y="77" width="10" height="10" fill="#1665d8" />
-                    <rect x="36" y="8" width="6" height="6" />
-                    <rect x="46" y="14" width="6" height="6" />
-                    <rect x="56" y="8" width="6" height="6" />
-                    <rect x="36" y="24" width="6" height="6" />
-                    <rect x="46" y="28" width="6" height="6" />
-                    <rect x="8" y="38" width="6" height="6" />
-                    <rect x="18" y="44" width="6" height="6" />
-                    <rect x="38" y="40" width="8" height="8" fill="#1665d8" />
-                    <rect x="52" y="42" width="6" height="6" />
-                    <rect x="76" y="44" width="6" height="6" />
-                    <rect x="38" y="56" width="6" height="6" />
-                    <rect x="48" y="62" width="6" height="6" />
-                    <rect x="72" y="68" width="8" height="8" />
-                  </svg>
+                  <TokenQrCode token={activeToken} customer={profileData} />
                 </div>
 
                 <div
@@ -1050,12 +1189,44 @@ export function CustomerProfilePage() {
                   }}
                 >
                   <div>
-                    <span style={{ color: "#64748b" }}>Counter:</span>
-                    <div style={{ fontWeight: 700, color: "#0f172a" }}>{activeToken.counter}</div>
+                    <span style={{ color: "#64748b" }}>Your Token:</span>
+                    <div style={{ fontWeight: 700, color: "#1665d8" }}>
+                      {activeToken.tokenNumber}
+                    </div>
                   </div>
                   <div>
-                    <span style={{ color: "#64748b" }}>Turn in:</span>
-                    <div style={{ fontWeight: 700, color: "#059669" }}>~{activeToken.estWaitMins} mins</div>
+                    <span style={{ color: "#64748b" }}>Now Serving:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeToken.currentServing || "--"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>People Ahead:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeToken.peopleAhead ?? 0} ahead
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Est. Wait:</span>
+                    <div style={{ fontWeight: 700, color: "#059669" }}>
+                      {activeToken.estWait && activeToken.estWait !== "--"
+                        ? activeToken.estWait
+                        : activeToken.estWaitMins
+                        ? `~${activeToken.estWaitMins} mins`
+                        : "--"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Service:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeToken.service || "General Service"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Status:</span>
+                    <div style={{ fontWeight: 700, color: "#1665d8" }}>
+                      {activeToken.status || "Waiting"}
+                    </div>
                   </div>
                 </div>
 
@@ -1086,14 +1257,17 @@ export function CustomerProfilePage() {
       )}
 
       {/* Cancel Confirmation Modal */}
-      {cancelModalOpen && activeToken && (
-        <div className="ql-modal-backdrop" onClick={() => setCancelModalOpen(false)}>
+      {cancelModalOpen && (cancelTargetToken || activeToken) && (() => {
+        const targetTok = cancelTargetToken || activeToken;
+        return (
+        <div className="ql-modal-backdrop" onClick={() => !isCancellingToken && setCancelModalOpen(false)}>
           <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="ql-modal-header">
               <h3 className="ql-modal-title">Cancel Queue Token</h3>
               <button
                 type="button"
                 className="ql-modal-close-btn"
+                disabled={isCancellingToken}
                 onClick={() => setCancelModalOpen(false)}
               >
                 ✕
@@ -1102,8 +1276,8 @@ export function CustomerProfilePage() {
 
             <div className="ql-modal-body">
               <p style={{ margin: "0 0 12px", fontSize: "14px", color: "#0f172a" }}>
-                Are you sure you want to cancel token <strong>{activeToken.tokenNumber}</strong> for{" "}
-                <strong>{activeToken.shopName}</strong>?
+                Are you sure you want to cancel token <strong>{targetTok.tokenNumber}</strong> for{" "}
+                <strong>{targetTok.shopName}</strong>?
               </p>
               <div
                 style={{
@@ -1123,6 +1297,7 @@ export function CustomerProfilePage() {
               <button
                 type="button"
                 className="ql-btn-modal-cancel"
+                disabled={isCancellingToken}
                 onClick={() => setCancelModalOpen(false)}
               >
                 Keep Token
@@ -1131,14 +1306,16 @@ export function CustomerProfilePage() {
                 type="button"
                 className="ql-btn-modal-submit"
                 style={{ background: "#ef4444" }}
+                disabled={isCancellingToken}
                 onClick={handleCancelActiveToken}
               >
-                Yes, Cancel Token
+                {isCancellingToken ? "Cancelling..." : "Yes, Cancel Token"}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Toast */}
       {toast.visible && (

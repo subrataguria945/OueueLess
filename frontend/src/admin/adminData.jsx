@@ -4,82 +4,63 @@ export const API_BASE_URL =
   import.meta.env.VITE_BACKEND_URL ||
   "https://queueless-backend-b2qh.onrender.com";
 
-// Owners APIs (FastAPI /admin/owner/...)
+// Owners APIs (FastAPI /admin/owners & /owners/shops)
 export const OWNERS_API_URL =
-  import.meta.env.VITE_OWNERS_API_URL || `${API_BASE_URL}/admin/owners/all`;
+  import.meta.env.VITE_OWNERS_API_URL || `${API_BASE_URL}/admin/owners`;
 
 export const ADD_OWNER_API_URL =
-  import.meta.env.VITE_ADD_OWNER_API_URL || `${API_BASE_URL}/admin/owner/add`;
+  import.meta.env.VITE_ADD_OWNER_API_URL || `${API_BASE_URL}/admin/owners`;
 
 export const OWNER_STATUS_API_URL =
-  import.meta.env.VITE_OWNER_STATUS_API_URL || `${API_BASE_URL}/admin/owner/status`;
+  import.meta.env.VITE_OWNER_STATUS_API_URL || `${API_BASE_URL}/admin/owners`;
 
 export const OWNER_UPDATE_API_URL =
-  import.meta.env.VITE_OWNER_UPDATE_API_URL || `${API_BASE_URL}/admin/owner/update`;
+  import.meta.env.VITE_OWNER_UPDATE_API_URL || `${API_BASE_URL}/admin/owners`;
 
 export const OWNER_DELETE_API_URL =
-  import.meta.env.VITE_OWNER_DELETE_API_URL || `${API_BASE_URL}/owner/delete`;
+  import.meta.env.VITE_OWNER_DELETE_API_URL || `${API_BASE_URL}/admin/owners`;
 
-// Users APIs (FastAPI /admin/user/...)
+// Users APIs (FastAPI /admin/users & /users/me)
 export const ALL_USERS_API_URL =
-  import.meta.env.VITE_ALL_USERS_API_URL || `${API_BASE_URL}/admin/users/all`;
+  import.meta.env.VITE_ALL_USERS_API_URL || `${API_BASE_URL}/admin/users`;
 
 export const USER_UPDATE_API_URL =
-  import.meta.env.VITE_USER_UPDATE_API_URL || `${API_BASE_URL}/admin/user/update`;
+  import.meta.env.VITE_USER_UPDATE_API_URL || `${API_BASE_URL}/admin/users`;
 
 export const USER_STATUS_API_URL =
-  import.meta.env.VITE_USER_STATUS_API_URL || `${API_BASE_URL}/admin/user/status`;
+  import.meta.env.VITE_USER_STATUS_API_URL || `${API_BASE_URL}/admin/users`;
 
 export const ADMIN_PROFILE_UPDATE_API_URL =
-  import.meta.env.VITE_ADMIN_PROFILE_UPDATE_API_URL || `${API_BASE_URL}/user/update`;
+  import.meta.env.VITE_ADMIN_PROFILE_UPDATE_API_URL || `${API_BASE_URL}/users/me`;
 
-// Shops APIs (FastAPI /admin/shops/all & /shop/...)
+// Shops APIs (FastAPI /admin/shops & /shops)
 export const ALL_SHOPS_API_URL =
-  import.meta.env.VITE_SHOPS_API_URL || `${API_BASE_URL}/admin/shops/all`;
+  import.meta.env.VITE_SHOPS_API_URL || `${API_BASE_URL}/admin/shops`;
 
 export const SHOP_CREATE_API_URL =
-  import.meta.env.VITE_SHOP_CREATE_API_URL || `${API_BASE_URL}/shop/create`;
+  import.meta.env.VITE_SHOP_CREATE_API_URL || `${API_BASE_URL}/shops`;
 
 export const SHOP_UPDATE_API_URL =
-  import.meta.env.VITE_SHOP_UPDATE_API_URL || `${API_BASE_URL}/shop/update`;
+  import.meta.env.VITE_SHOP_UPDATE_API_URL || `${API_BASE_URL}/shops`;
 
 export const SHOP_DELETE_API_URL =
-  import.meta.env.VITE_SHOP_DELETE_API_URL || `${API_BASE_URL}/shop/delete`;
+  import.meta.env.VITE_SHOP_DELETE_API_URL || `${API_BASE_URL}/shops`;
 
 export const SHOP_STATUS_API_URL =
-  import.meta.env.VITE_SHOP_STATUS_API_URL || `${API_BASE_URL}/shop/status`;
+  import.meta.env.VITE_SHOP_STATUS_API_URL || `${API_BASE_URL}/shops`;
 
 export const OWNER_SHOPS_API_URL =
-  import.meta.env.VITE_OWNER_SHOPS_API_URL || `${API_BASE_URL}/owner/shops`;
+  import.meta.env.VITE_OWNER_SHOPS_API_URL || `${API_BASE_URL}/owners/shops`;
 
-// Dashboard Telemetry (FastAPI /dashboard/stats)
+// Dashboard Telemetry (FastAPI /admin/stats)
 export const DASHBOARD_STATS_API_URL =
-  import.meta.env.VITE_DASHBOARD_STATS_API_URL || `${API_BASE_URL}/dashboard/stats`;
+  import.meta.env.VITE_DASHBOARD_STATS_API_URL || `${API_BASE_URL}/admin/stats`;
 
-export const STAT_METRICS = [
-  { id: "owners", label: "Total Owners", value: "128", trend: "+12%", context: "from last month" },
-  { id: "shops", label: "Total Shops", value: "342", trend: "+18%", context: "from last month" },
-  { id: "users", label: "Total Users", value: "12,480", trend: "+25%", context: "from last month" },
-  { id: "revenue", label: "Total Revenue", value: "₹ 2,45,680", trend: "+32%", context: "from last month" },
-  { id: "subs", label: "Active Subscriptions", value: "96", trend: "+15%", context: "from last month" },
-];
+export const STAT_METRICS = [];
 
 export const TOP_SHOPS = [];
 
-export const REVENUE_BARS = [
-  { month: "Jan", val: 10, heightPct: 24 },
-  { month: "Feb", val: 14, heightPct: 33 },
-  { month: "Mar", val: 18, heightPct: 42 },
-  { month: "Apr", val: 21, heightPct: 49 },
-  { month: "May", val: 25, heightPct: 58 },
-  { month: "Jun", val: 28, heightPct: 65 },
-  { month: "Jul", val: 31, heightPct: 72 },
-  { month: "Aug", val: 34, heightPct: 79 },
-  { month: "Sep", val: 38, heightPct: 88 },
-  { month: "Oct", val: 42, heightPct: 98 },
-  { month: "Nov", val: 39, heightPct: 91 },
-  { month: "Dec", val: 41, heightPct: 95 },
-];
+export const REVENUE_BARS = [];
 
 export const ALL_SHOPS_DATA = [];
 
@@ -92,7 +73,7 @@ export const SUBSCRIPTION_PLANS = [
     annualPrice: 799,
     annualTotal: 9588,
     currency: "₹",
-    subscribersCount: 45,
+    subscribersCount: 0,
     popular: false,
     colorScheme: "blue",
     icon: "🚀",
@@ -115,7 +96,7 @@ export const SUBSCRIPTION_PLANS = [
     annualPrice: 1999,
     annualTotal: 23988,
     currency: "₹",
-    subscribersCount: 68,
+    subscribersCount: 0,
     popular: true,
     colorScheme: "purple",
     icon: "⚡",
@@ -138,7 +119,7 @@ export const SUBSCRIPTION_PLANS = [
     annualPrice: 3999,
     annualTotal: 47988,
     currency: "₹",
-    subscribersCount: 15,
+    subscribersCount: 0,
     popular: false,
     colorScheme: "emerald",
     icon: "👑",
@@ -159,12 +140,7 @@ export const DEFAULT_SUBSCRIBERS_DATA = [];
 
 export const TRANSACTIONS_DATA = [];
 
-export const TIMELINE_ACTIVITIES = [
-  { id: 1, title: "Platform synchronization", desc: "Live database sync active and connected", time: "Just now" },
-  { id: 2, title: "Queue counter operational", desc: "Live counters receiving queue requests", time: "10 mins ago" },
-  { id: 3, title: "Automated queue telemetry", desc: "System health check verified and green", time: "1 hour ago" },
-  { id: 4, title: "Security audit", desc: "Session token authorization renewed", time: "3 hours ago" },
-];
+export const TIMELINE_ACTIVITIES = [];
 
 export function mapApiOwnerToDashboard(apiOwner) {
   const id = Number(apiOwner.owner_id ?? apiOwner.id ?? 0);
@@ -222,6 +198,7 @@ export function mapApiOwnerToDashboard(apiOwner) {
 
   return {
     id,
+    userId: Number(apiOwner.user_id ?? apiOwner.userid ?? 0) || null,
     ownerCode: `OWN-${String(id).padStart(4, "0")}`,
     name,
     initial,
@@ -250,30 +227,17 @@ export function isDemoOwner(owner) {
   if (!owner) return false;
   const email = String(owner.email || owner.ownerEmail || "").toLowerCase().trim();
   const name = String(owner.name || owner.full_name || owner.fullname || owner.owner || owner.ownerName || "").toLowerCase().trim();
-  const code = String(owner.ownerCode || owner.code || "").toLowerCase().trim();
-  const phone = String(owner.phone || owner.contact_phone || "").replace(/\s+/g, "");
-  const id = Number(owner.id || owner.ownerId || owner.owner_id);
 
   return (
-    id === 1 ||
-    code === "own-0001" ||
     email.endsWith("@example.com") ||
     email.includes("example.com") ||
     email.includes("demo@") ||
     email.includes("test@") ||
-    email === "owner@gmail.com" ||
     email === "rahul.owner@example.com" ||
     name === "demo owner" ||
     name === "test owner" ||
-    name === "rahul sharma" ||
-    name === "rahul sen" ||
-    name === "ananya das" ||
-    name === "priya ghosh" ||
-    name === "arjun roy" ||
-    name.includes("demo") ||
-    name.includes("test owner") ||
-    phone === "9876543210" ||
-    phone === "+919876543210"
+    name.includes("demo owner") ||
+    name.includes("test owner")
   );
 }
 

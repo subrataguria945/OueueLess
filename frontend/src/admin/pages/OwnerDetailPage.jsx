@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from "react-router";
 import { useAdmin } from "../AdminContext";
 import { getRoleBadgeClass } from "../adminData";
 import { authFetch } from "../../apiClient";
+import { getCategoryIcon } from "../../shopUtils";
+import { ShopImage } from "../../ShopAvatar";
 
 export function OwnerDetailPage() {
   const { id } = useParams();
@@ -46,11 +48,11 @@ export function OwnerDetailPage() {
       try {
         let fetchedList = [];
 
-        // 1. Try GET /owner/shops?owner_id=${owner.id}
+        // 1. Try GET /owners/shops?owner_id=${owner.id}
         try {
-          const ownerShopsBase = import.meta.env.VITE_OWNER_SHOPS_API_URL || `${import.meta.env.VITE_API_URL || "https://queueless-backend-b2qh.onrender.com"}/owner/shops`;
+          const ownerShopsBase = import.meta.env.VITE_OWNER_SHOPS_API_URL || `${import.meta.env.VITE_API_URL || "https://queueless-backend-b2qh.onrender.com"}/owners/shops`;
           const res1 = await authFetch(
-            `${ownerShopsBase}?owner_id=${owner.id}`,
+            `${ownerShopsBase}?owner_id=${owner.id}&page=1&limit=50`,
             { method: "GET" }
           );
           if (res1.ok) {
@@ -66,28 +68,7 @@ export function OwnerDetailPage() {
           }
         } catch (_) {}
 
-        // 2. Try GET /shop/owner/${owner.id}
-        if (fetchedList.length === 0) {
-          try {
-            const res2 = await authFetch(
-              `${import.meta.env.VITE_API_URL || "https://queueless-backend-b2qh.onrender.com"}/shop/owner/${owner.id}`,
-              { method: "GET" }
-            );
-            if (res2.ok) {
-              const data2 = await res2.json().catch(() => null);
-              const list2 = Array.isArray(data2)
-                ? data2
-                : Array.isArray(data2?.shops)
-                ? data2.shops
-                : Array.isArray(data2?.data)
-                ? data2.data
-                : [];
-              if (list2.length > 0) fetchedList = list2;
-            }
-          } catch (_) {}
-        }
-
-        // 3. Fallback to owner's embedded shop details if returned with owner profile
+        // 2. Fallback to owner's embedded shop details if returned with owner profile
         if (
           fetchedList.length === 0 &&
           Array.isArray(owner.parsedShopDetails) &&
@@ -96,13 +77,13 @@ export function OwnerDetailPage() {
           fetchedList = owner.parsedShopDetails;
         }
 
-        // 4. Fallback: match from global shopsData or fetch /admin/shops/all
+        // 3. Fallback: match from global shopsData or fetch /admin/shops
         if (fetchedList.length === 0) {
           let sourceShops = Array.isArray(shopsData) && shopsData.length > 0 ? shopsData : [];
           if (sourceShops.length === 0) {
             try {
-              const allShopsUrl = import.meta.env.VITE_SHOPS_API_URL || `${import.meta.env.VITE_API_URL || "https://queueless-backend-b2qh.onrender.com"}/admin/shops/all`;
-              const resAll = await authFetch(allShopsUrl, { method: "GET" });
+              const allShopsUrl = import.meta.env.VITE_SHOPS_API_URL || `${import.meta.env.VITE_API_URL || "https://queueless-backend-b2qh.onrender.com"}/admin/shops`;
+              const resAll = await authFetch(`${allShopsUrl}?page=1&limit=100`, { method: "GET" });
               if (resAll.ok) {
                 const dataAll = await resAll.json().catch(() => null);
                 sourceShops = Array.isArray(dataAll)
@@ -117,16 +98,19 @@ export function OwnerDetailPage() {
           }
 
           const oId = Number(owner.id);
+          const oUserId = Number(owner.userId || owner.user_id || 0);
           const oEmail = (owner.email || "").toLowerCase().trim();
           const oName = (owner.name || "").toLowerCase().trim();
 
           const matched = sourceShops.filter((s) => {
-            const sOwnerId = s.ownerId ?? s.owner_id;
-            const sEmail = (s.ownerEmail || s.owner_email || s.email || "").toLowerCase().trim();
-            const sName = (s.owner || s.owner_name || "").toLowerCase().trim();
+            const sOwnerId = s.ownerId ?? s.owner_id ?? s.rawShop?.owner_id;
+            const sOwnerUserId = s.ownerUserId ?? s.owner_user_id ?? s.rawShop?.owner_user_id;
+            const sEmail = (s.ownerEmail || s.owner_email || s.rawShop?.owner_email || "").toLowerCase().trim();
+            const sName = (s.owner || s.owner_name || s.rawShop?.owner_name || "").toLowerCase().trim();
 
             return (
               (sOwnerId !== undefined && sOwnerId !== null && Number(sOwnerId) === oId) ||
+              (oUserId > 0 && sOwnerUserId !== undefined && sOwnerUserId !== null && Number(sOwnerUserId) === oUserId) ||
               (sEmail && oEmail && sEmail === oEmail) ||
               (sName && oName && sName === oName)
             );
@@ -151,7 +135,7 @@ export function OwnerDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [owner?.id, owner?.parsedShopDetails, shopsData]);
+  }, [owner?.id, owner?.userId, owner?.email, owner?.name, owner?.parsedShopDetails, shopsData]);
 
   if (isOwnersLoading && !owner) {
     return (
@@ -341,24 +325,35 @@ export function OwnerDetailPage() {
               const shopId = shop.shop_id || shop.id || `shop-${idx}`;
               const shopName = shop.shop_name || shop.name || "Counter Store";
               const shopCategory = shop.category || "General";
-              const shopLocation = shop.address || shop.location || "Store Location";
+              const addressParts = [shop.address, shop.city, shop.state].filter(
+                (p) => p && String(p).trim() && String(p).trim() !== "N/A"
+              );
+              const shopLocation =
+                shop.location ||
+                (addressParts.length > 0 ? Array.from(new Set(addressParts)).join(", ") : "Store Location");
               const shopCode = shop.shop_code || shop.code || "";
-              const defaultImage = "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80";
-              const shopImg = shop.image || shop.profile_image || shop.shop_image || defaultImage;
               const isShopActive =
                 shop.is_active !== undefined
                   ? Boolean(shop.is_active)
                   : shop.account_status !== undefined
                   ? Boolean(shop.account_status)
+                  : shop.isActive !== undefined
+                  ? Boolean(shop.isActive)
                   : shop.status === "Suspended" || shop.status === "Inactive"
                   ? false
                   : true;
 
               const isShopOpen =
-                shop.is_open !== undefined
+                shop.is_queue_open !== undefined && shop.is_queue_open !== null
+                  ? Boolean(shop.is_queue_open)
+                  : shop.is_open !== undefined
                   ? Boolean(shop.is_open)
+                  : shop.isOpen !== undefined
+                  ? Boolean(shop.isOpen)
+                  : shop.openStatus !== undefined
+                  ? String(shop.openStatus).toLowerCase() === "open"
                   : shop.open_status !== undefined
-                  ? Boolean(shop.open_status)
+                  ? shop.open_status === true || String(shop.open_status).toLowerCase() === "open"
                   : shop.status === "Closed"
                   ? false
                   : isShopActive;
@@ -376,14 +371,23 @@ export function OwnerDetailPage() {
                   title={`Click to view details & live queue for ${shopName}`}
                 >
                   <div className="adm-shop-card-image-wrap">
-                    <img
-                      src={shopImg}
-                      alt={shopName}
+                    <ShopImage
+                      shop={shop}
                       className="adm-shop-card-img"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = defaultImage;
-                      }}
+                      fallback={
+                        <div
+                          className="adm-shop-card-img"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: "40px",
+                            background: "var(--adm-surface-subtle)",
+                          }}
+                        >
+                          {getCategoryIcon(shop.category)}
+                        </div>
+                      }
                     />
 
                     {/* Open / Closed Live Badge (Top-Right) */}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useAdmin } from "../AdminContext";
 import { getRoleBadgeClass, isRegularUser } from "../adminData";
+import { InfiniteScrollSentinel, InfiniteScrollFooter } from "../components/InfiniteScrollTrigger";
 
 export function UsersPage() {
   const navigate = useNavigate();
@@ -9,8 +10,12 @@ export function UsersPage() {
     usersData,
     ownersData,
     isUsersLoading,
+    isLoadingMoreUsers,
+    usersHasMore,
+    usersTotalCount,
     usersError,
     fetchUsers,
+    loadMoreUsers,
     searchQuery,
     setSearchQuery,
     userStatusFilter,
@@ -373,15 +378,27 @@ export function UsersPage() {
                   );
                 })
               )}
+              <InfiniteScrollSentinel
+                hasMore={usersHasMore}
+                isLoadingMore={isLoadingMoreUsers}
+                onLoadMore={loadMoreUsers}
+                asTableRow
+                colSpan={8}
+                loadedCount={(usersData || []).length}
+              />
             </tbody>
           </table>
         </div>
 
         {/* Table Footer */}
-        <div className="adm-table-footer">
-          <span>Showing {filteredUsers.length} of {totalUsersCount} total registered user{totalUsersCount === 1 ? "" : "s"}</span>
-          <span className="adm-text-muted">Live synchronization with database</span>
-        </div>
+        <InfiniteScrollFooter
+          loadedCount={filteredUsers.length}
+          totalCount={usersTotalCount || totalUsersCount}
+          hasMore={usersHasMore}
+          isLoadingMore={isLoadingMoreUsers}
+          onLoadMore={loadMoreUsers}
+          itemLabel="customers"
+        />
       </div>
     </div>
   );

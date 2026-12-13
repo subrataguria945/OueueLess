@@ -1,32 +1,147 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { authFetch, clearTokens } from "../apiClient";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { authFetch, clearTokens, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError } from "../apiClient";
+import { resolveShopImage } from "../shopUtils";
+import { parseWktPoint } from "../locationUtils";
 import {
+  API_BASE_URL,
   OWNERS_API_URL,
   ADD_OWNER_API_URL,
   OWNER_STATUS_API_URL,
   OWNER_DELETE_API_URL,
   OWNER_UPDATE_API_URL,
   USER_UPDATE_API_URL,
-  USER_STATUS_API_URL,
   ADMIN_PROFILE_UPDATE_API_URL,
   ALL_USERS_API_URL,
   ALL_SHOPS_API_URL,
-  SHOP_CREATE_API_URL,
   SHOP_UPDATE_API_URL,
   SHOP_DELETE_API_URL,
-  SHOP_STATUS_API_URL,
-  DASHBOARD_STATS_API_URL,
-  ALL_SHOPS_DATA,
   SUBSCRIPTION_PLANS,
-  DEFAULT_SUBSCRIBERS_DATA,
   mapApiOwnerToDashboard,
   mapApiUserToDashboard,
-  getOwnerPasswordStrength,
-  isRegularUser,
   isDemoOwner,
 } from "./adminData";
 
 const AdminContext = createContext(null);
+
+function formatFetchError(err, fallbackMessage) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return "You appear to be offline. Please check your internet connection.";
+  }
+  if (err?.isBackendEndpointError) {
+    return "Backend server returned an error (HTTP 500 / missing CORS headers) for this endpoint. Please check the Render backend logs.";
+  }
+  if (isNetworkFailure(err)) {
+    return "Could not connect to server. Please check your internet connection or try again in a moment.";
+  }
+  return err?.message || fallbackMessage;
+}
+
+const ADMIN_PAGE_SIZE = 10;
+
+function buildPagedUrl(baseUrl, page = 1, limit = ADMIN_PAGE_SIZE) {
+  const sep = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${sep}page=${page}&limit=${limit}`;
+}
+
+function mergeUniqueById(prev, incoming) {
+  const seen = new Set(prev.map((item) => String(item?.id ?? "")));
+  const merged = [...prev];
+  for (const item of incoming) {
+    const key = String(item?.id ?? "");
+    if (!key || !seen.has(key)) {
+      if (key) seen.add(key);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+async function fetchPageBatch(baseUrl, page, limit, extractItems) {
+  const res = await authFetch(buildPagedUrl(baseUrl, page, limit), { method: "GET" });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data === null) {
+    return { res, data, items: null, hasNext: false, totalRecords: 0 };
+  }
+  const items = extractItems(data);
+  if (!Array.isArray(items)) {
+    return { res, data, items: null, hasNext: false, totalRecords: 0 };
+  }
+  const pagination = data?.pagination || {};
+  return {
+    res,
+    data,
+    items,
+    hasNext: Boolean(pagination.has_next),
+    totalRecords: Number(pagination.total_records ?? items.length) || 0,
+  };
+}
+
+function mapApiShopToDashboard(s) {
+  const isActive =
+    s.is_active !== undefined
+      ? Boolean(s.is_active)
+      : s.account_status !== undefined
+      ? Boolean(s.account_status)
+      : s.status === "Suspended" || s.status === "Inactive"
+      ? false
+      : true;
+
+  const isOpen =
+    s.is_queue_open !== undefined && s.is_queue_open !== null
+      ? Boolean(s.is_queue_open)
+      : s.is_open !== undefined
+      ? Boolean(s.is_open)
+      : s.open_status !== undefined
+      ? s.open_status === true || String(s.open_status).toLowerCase() === "open"
+      : s.is_queue_active !== undefined
+      ? Boolean(s.is_queue_active)
+      : s.status === "Closed"
+      ? false
+      : s.status === "Open"
+      ? true
+      : isActive;
+
+  const wktCoords = parseWktPoint(s.location) || parseWktPoint(s.geo_location);
+  const addressParts = [s.address, s.city, s.state].filter(
+    (part) => part && String(part).trim() && String(part).trim() !== "N/A"
+  );
+  const displayLocation =
+    s.location && !parseWktPoint(s.location)
+      ? s.location
+      : addressParts.length > 0
+      ? Array.from(new Set(addressParts)).join(", ")
+      : "Store Location";
+
+  return {
+    id: s.shop_id || s.id,
+    name: s.shop_name || s.name || "Store Counter",
+    owner: s.owner_name || s.owner || "Owner",
+    ownerId: s.owner_id,
+    ownerUserId: s.owner_user_id,
+    email: s.email || "",
+    category: s.category || "General",
+    phone: s.phone || "—",
+    isActive,
+    isOpen,
+    status: isActive ? "Active" : "Inactive",
+    accountStatus: isActive ? "Active" : "Inactive",
+    openStatus: isOpen ? "Open" : "Closed",
+    operatingStatus: isOpen ? "Open" : "Closed",
+    currentServing: s.current_token || s.currentServing || "--",
+    waitingCount: s.waiting_count ?? s.waitingCount ?? 0,
+    avgWaitTime: s.average_wait_time ? `${s.average_wait_time} mins` : s.avgWaitTime || "--",
+    dailyTokens: s.daily_tokens ?? 0,
+    location: displayLocation,
+    latitude: s.latitude ?? s.lat ?? wktCoords?.latitude ?? null,
+    longitude: s.longitude ?? s.lng ?? s.lon ?? wktCoords?.longitude ?? null,
+    city: s.city || "",
+    state: s.state || "",
+    pincode: s.pincode || "",
+    timing: s.timing || "Regular Hours",
+    image: resolveShopImage(s),
+    rawShop: s,
+  };
+}
 
 export function AdminProvider({ children }) {
   // ── THEME ─────────────────────────────────────────────────────────────
@@ -67,64 +182,79 @@ export function AdminProvider({ children }) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const nonDemo = parsed.filter((o) => !isDemoOwner(o));
-          if (nonDemo.length !== parsed.length) {
-            localStorage.setItem("ql_admin_owners_list", JSON.stringify(nonDemo));
-          }
-          return nonDemo;
+          return parsed;
         }
       } catch (e) {}
     }
     return [];
   });
   const [isOwnersLoading, setIsOwnersLoading] = useState(true);
+  const [isLoadingMoreOwners, setIsLoadingMoreOwners] = useState(false);
+  const [ownersHasMore, setOwnersHasMore] = useState(false);
+  const [ownersTotalCount, setOwnersTotalCount] = useState(0);
   const [ownersError, setOwnersError] = useState(null);
+  const ownersInFlightRef = useRef(null);
+  const ownersPageRef = useRef(1);
+  const ownersHasMoreRef = useRef(false);
 
-  const fetchOwners = useCallback(async () => {
-    setIsOwnersLoading(true);
-    setOwnersError(null);
-    try {
-      let res = await authFetch(OWNERS_API_URL, { method: "GET" });
-      let data = await res.json().catch(() => null);
+  const extractOwners = (d) =>
+    Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : Array.isArray(d?.owners) ? d.owners : null;
 
-      // Fallback if 404 (endpoint routing mismatch)
-      if ((!res.ok || !data) && res.status === 404) {
-        const fallbackUrl = OWNERS_API_URL.includes("/admin/owners/all")
-          ? OWNERS_API_URL.replace("/admin/owners/all", "/owner/all")
-          : OWNERS_API_URL.replace("/owner/all", "/admin/owners/all");
-        try {
-          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
-          if (fallbackRes.ok) {
-            res = fallbackRes;
-            data = await fallbackRes.json().catch(() => null);
-          }
-        } catch (_) {}
-      }
+  const fetchOwnersPage = useCallback(async (targetPage = 1, { silent = false } = {}) => {
+    const isFirstPage = targetPage === 1;
+    if (!isFirstPage && !ownersHasMoreRef.current) return;
+    if (ownersInFlightRef.current) return ownersInFlightRef.current;
 
-      const ownerList = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.owners)
-        ? data.owners
-        : Array.isArray(data?.data)
-        ? data.data
-        : null;
-
-      if (res.ok && ownerList !== null) {
-        const mapped = ownerList
-          .map(mapApiOwnerToDashboard)
-          .filter((o) => !isDemoOwner(o));
-        setOwnersData(mapped);
-        localStorage.setItem("ql_admin_owners_list", JSON.stringify(mapped));
+    const run = (async () => {
+      if (!silent) {
+        if (isFirstPage) setIsOwnersLoading(true);
+        else setIsLoadingMoreOwners(true);
         setOwnersError(null);
-      } else {
-        setOwnersError(data?.detail || data?.message || "Failed to load owners.");
       }
-    } catch (err) {
-      setOwnersError("Could not connect to server. Please check your internet connection.");
-    } finally {
-      setIsOwnersLoading(false);
-    }
+
+      try {
+        const { res, data, items, hasNext, totalRecords } = await fetchPageBatch(
+          OWNERS_API_URL,
+          targetPage,
+          ADMIN_PAGE_SIZE,
+          extractOwners
+        );
+
+        if (res?.ok && items !== null) {
+          const mapped = items.filter(Boolean).map(mapApiOwnerToDashboard);
+          ownersPageRef.current = targetPage;
+          ownersHasMoreRef.current = hasNext;
+          setOwnersHasMore(hasNext);
+          setOwnersTotalCount(totalRecords || mapped.length);
+          setOwnersData((prev) => {
+            const next = isFirstPage ? mapped : mergeUniqueById(prev, mapped);
+            safeCacheJson("ql_admin_owners_list", next);
+            return next;
+          });
+          setOwnersError(null);
+        } else if (!silent) {
+          setOwnersError(formatApiError(data, `Failed to load owners${res?.status ? ` (HTTP ${res.status})` : ""}.`));
+        }
+      } catch (err) {
+        if (!silent) {
+          console.error("Admin fetchOwners error:", err);
+          setOwnersError(formatFetchError(err, "Failed to load owners."));
+        }
+      } finally {
+        ownersInFlightRef.current = null;
+        if (!silent) {
+          setIsOwnersLoading(false);
+          setIsLoadingMoreOwners(false);
+        }
+      }
+    })();
+
+    ownersInFlightRef.current = run;
+    return run;
   }, []);
+
+  const fetchOwners = useCallback(() => fetchOwnersPage(1), [fetchOwnersPage]);
+  const loadMoreOwners = useCallback(() => fetchOwnersPage(ownersPageRef.current + 1), [fetchOwnersPage]);
 
   // ── USERS & ADMIN PROFILE STATE ────────────────────────────────────────
   const [usersData, setUsersData] = useState(() => {
@@ -195,153 +325,175 @@ export function AdminProvider({ children }) {
     };
   });
 
-  const fetchUsers = useCallback(async () => {
-    setIsUsersLoading(true);
-    setUsersError(null);
-    try {
-      let res = await authFetch(ALL_USERS_API_URL, { method: "GET" });
-      let data = await res.json().catch(() => null);
+  const usersInFlightRef = useRef(null);
+  const usersPageRef = useRef(1);
+  const usersHasMoreRef = useRef(false);
+  const [isLoadingMoreUsers, setIsLoadingMoreUsers] = useState(false);
+  const [usersHasMore, setUsersHasMore] = useState(false);
+  const [usersTotalCount, setUsersTotalCount] = useState(0);
 
-      // Fallback if 404 (endpoint routing mismatch)
-      if ((!res.ok || !data) && res.status === 404) {
-        const fallbackUrl = ALL_USERS_API_URL.includes("/admin/users/all")
-          ? ALL_USERS_API_URL.replace("/admin/users/all", "/user/all")
-          : ALL_USERS_API_URL.replace("/user/all", "/admin/users/all");
-        try {
-          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
-          if (fallbackRes.ok) {
-            res = fallbackRes;
-            data = await fallbackRes.json().catch(() => null);
-          }
-        } catch (_) {}
-      }
+  const extractUsers = (d) =>
+    Array.isArray(d) ? d : Array.isArray(d?.users) ? d.users : Array.isArray(d?.data) ? d.data : null;
 
-      const userList = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.data)
-        ? data.data
-        : Array.isArray(data?.users)
-        ? data.users
-        : [];
-
-      if (res.ok && (Array.isArray(data) || Array.isArray(data?.users) || userList.length >= 0)) {
-        setUsersError(null);
-        // Load all platform users directly from /admin/users/all API
-        const mapped = userList.map(mapApiUserToDashboard);
-        setUsersData(mapped);
-        localStorage.setItem("ql_admin_users_list", JSON.stringify(mapped));
-
-        let loggedUser = {};
-        try {
-          loggedUser = JSON.parse(localStorage.getItem("user") || "{}");
-        } catch (e) {}
-
-        const currentAdminId = Number(loggedUser.user_id ?? loggedUser.userid ?? loggedUser.id ?? 0);
-        const currentEmail = String(loggedUser.email || "").trim().toLowerCase();
-
-        // Find Admin record from /user/all:
-        // Priority 1: Match logged in user's ID
-        // Priority 2: Match logged in user's email
-        // Priority 3: First user in database with role "Admin" / "Super Admin" or user_role === 1
-        const adminFromApi =
-          (currentAdminId > 0 &&
-            userList.find((u) => Number(u.user_id ?? u.userid ?? u.id) === currentAdminId)) ||
-          (currentEmail &&
-            userList.find((u) => String(u.email || "").trim().toLowerCase() === currentEmail)) ||
-          userList.find((u) => {
-            const roleStr = String(u.role || "").trim().toLowerCase();
-            const roleNum = Number(u.user_role !== undefined ? u.user_role : u.role);
-            return roleNum === 1 || roleStr.includes("admin");
-          });
-
-        if (adminFromApi) {
-          const apiName = (
-            adminFromApi.full_name ||
-            adminFromApi.fullname ||
-            adminFromApi.name ||
-            ""
-          ).trim();
-          const apiEmail = adminFromApi.email || loggedUser.email || "";
-          const apiPhone = adminFromApi.phone || adminFromApi.mobile || "";
-          const apiAddress = adminFromApi.address || "";
-          const apiImage =
-            adminFromApi.profile_image ||
-            adminFromApi.profileimage ||
-            adminFromApi.avatarImg ||
-            null;
-          const apiRole =
-            adminFromApi.role && typeof adminFromApi.role === "string" && adminFromApi.role.trim()
-              ? adminFromApi.role
-              : Number(adminFromApi.user_role) === 1
-              ? "Super Admin"
-              : "Admin";
-          const apiStatus =
-            adminFromApi.account_status !== undefined
-              ? (adminFromApi.account_status ? "Active" : "Suspended")
-              : "Active";
-
-          let formattedJoined = "";
-          if (adminFromApi.joined_date || adminFromApi.createdat) {
-            try {
-              const d = new Date(adminFromApi.joined_date || adminFromApi.createdat);
-              if (!isNaN(d.getTime())) {
-                formattedJoined = d.toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                });
-              }
-            } catch (e) {}
-          }
-
-          setAdminProfile((prev) => {
-            const nextProfile = {
-              ...prev,
-              name: apiName || prev.name,
-              email: apiEmail || prev.email,
-              phone: apiPhone || prev.phone,
-              address: apiAddress || prev.address,
-              avatarImg: apiImage !== undefined ? apiImage : prev.avatarImg,
-              status: apiStatus || prev.status,
-              role: apiRole || prev.role,
-              joinedOn: formattedJoined || prev.joinedOn,
-            };
-
-            try {
-              localStorage.setItem("ql_admin_profile", JSON.stringify(nextProfile));
-            } catch (e) {}
-
-            return nextProfile;
-          });
-
-          try {
-            const currentStoredUser = JSON.parse(localStorage.getItem("user") || "{}");
-            localStorage.setItem(
-              "user",
-              JSON.stringify({
-                ...currentStoredUser,
-                user_id: adminFromApi.user_id ?? currentStoredUser.user_id,
-                fullname: apiName || currentStoredUser.fullname,
-                name: apiName || currentStoredUser.name,
-                email: apiEmail || currentStoredUser.email,
-                phone: apiPhone || currentStoredUser.phone,
-                address: apiAddress || currentStoredUser.address,
-                profile_image: apiImage || currentStoredUser.profile_image,
-                role: apiRole || currentStoredUser.role,
-              })
-            );
-          } catch (err) {}
-        }
-      } else {
-        setUsersError(data?.detail || data?.message || "Failed to load users from database.");
-      }
-    } catch (err) {
-      setUsersError("Could not connect to server. Please check your internet connection.");
-    } finally {
-      setIsUsersLoading(false);
+  const fetchUsersPage = useCallback(async (targetPage = 1, { silent = false } = {}) => {
+    const isFirstPage = targetPage === 1;
+    if (!isFirstPage && !usersHasMoreRef.current) return;
+    if (usersInFlightRef.current) {
+      return usersInFlightRef.current;
     }
+
+    const run = (async () => {
+      if (!silent) {
+        if (isFirstPage) setIsUsersLoading(true);
+        else setIsLoadingMoreUsers(true);
+        setUsersError(null);
+      }
+      try {
+        const { res, data, items: userList, hasNext, totalRecords } = await fetchPageBatch(
+          ALL_USERS_API_URL,
+          targetPage,
+          ADMIN_PAGE_SIZE,
+          extractUsers
+        );
+
+        if (res?.ok && userList !== null) {
+          setUsersError(null);
+          const mapped = userList.filter(Boolean).map(mapApiUserToDashboard);
+          usersPageRef.current = targetPage;
+          usersHasMoreRef.current = hasNext;
+          setUsersHasMore(hasNext);
+          setUsersTotalCount(totalRecords || mapped.length);
+          setUsersData((prev) => {
+            const next = isFirstPage ? mapped : mergeUniqueById(prev, mapped);
+            safeCacheJson("ql_admin_users_list", next);
+            return next;
+          });
+
+          let loggedUser = {};
+          try {
+            loggedUser = JSON.parse(localStorage.getItem("user") || sessionStorage.getItem("user") || "{}");
+          } catch (e) {}
+
+          const currentAdminId = Number(loggedUser.user_id ?? loggedUser.userid ?? loggedUser.id ?? 0);
+          const currentEmail = String(loggedUser.email || "").trim().toLowerCase();
+
+          // Find Admin record from /admin/users/all:
+          // Priority 1: Match logged in user's ID
+          // Priority 2: Match logged in user's email
+          // Priority 3: First user in database with role "Admin" / "Super Admin" or user_role === 1
+          const adminFromApi =
+            (currentAdminId > 0 &&
+              userList.find((u) => u && Number(u.user_id ?? u.userid ?? u.id) === currentAdminId)) ||
+            (currentEmail &&
+              userList.find((u) => u && String(u.email || "").trim().toLowerCase() === currentEmail)) ||
+            userList.find((u) => {
+              if (!u) return false;
+              const roleStr = String(u.role || "").trim().toLowerCase();
+              const roleNum = Number(u.user_role !== undefined ? u.user_role : u.role);
+              return roleNum === 1 || roleStr.includes("admin");
+            });
+
+          if (adminFromApi) {
+            const apiName = (
+              adminFromApi.full_name ||
+              adminFromApi.fullname ||
+              adminFromApi.name ||
+              ""
+            ).trim();
+            const apiEmail = adminFromApi.email || loggedUser.email || "";
+            const apiPhone = adminFromApi.phone || adminFromApi.mobile || "";
+            const apiAddress = adminFromApi.address || "";
+            const apiImage =
+              adminFromApi.profile_image ||
+              adminFromApi.profileimage ||
+              adminFromApi.avatarImg ||
+              null;
+            const apiRole =
+              adminFromApi.role && typeof adminFromApi.role === "string" && adminFromApi.role.trim()
+                ? adminFromApi.role
+                : Number(adminFromApi.user_role) === 1
+                ? "Super Admin"
+                : "Admin";
+            const apiStatus =
+              adminFromApi.account_status !== undefined
+                ? (adminFromApi.account_status ? "Active" : "Suspended")
+                : "Active";
+
+            let formattedJoined = "";
+            if (adminFromApi.joined_date || adminFromApi.createdat) {
+              try {
+                const d = new Date(adminFromApi.joined_date || adminFromApi.createdat);
+                if (!isNaN(d.getTime())) {
+                  formattedJoined = d.toLocaleDateString("en-GB", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                  });
+                }
+              } catch (e) {}
+            }
+
+            setAdminProfile((prev) => {
+              const nextProfile = {
+                ...prev,
+                name: apiName || prev.name,
+                email: apiEmail || prev.email,
+                phone: apiPhone || prev.phone,
+                address: apiAddress || prev.address,
+                avatarImg: apiImage !== undefined ? apiImage : prev.avatarImg,
+                status: apiStatus || prev.status,
+                role: apiRole || prev.role,
+                joinedOn: formattedJoined || prev.joinedOn,
+              };
+
+              try {
+                localStorage.setItem("ql_admin_profile", JSON.stringify(nextProfile));
+              } catch (e) {}
+
+              return nextProfile;
+            });
+
+            try {
+              const currentStoredUser = JSON.parse(localStorage.getItem("user") || "{}");
+              localStorage.setItem(
+                "user",
+                JSON.stringify({
+                  ...currentStoredUser,
+                  user_id: adminFromApi.user_id ?? currentStoredUser.user_id,
+                  fullname: apiName || currentStoredUser.fullname,
+                  name: apiName || currentStoredUser.name,
+                  email: apiEmail || currentStoredUser.email,
+                  phone: apiPhone || currentStoredUser.phone,
+                  address: apiAddress || currentStoredUser.address,
+                  profile_image: apiImage || currentStoredUser.profile_image,
+                  role: apiRole || currentStoredUser.role,
+                })
+              );
+            } catch (err) {}
+          }
+        } else if (!silent) {
+          setUsersError(formatApiError(data, "Failed to load users from database."));
+        }
+      } catch (err) {
+        if (!silent) {
+          console.error("Admin fetchUsers error:", err);
+          setUsersError(formatFetchError(err, "Failed to load users from database."));
+        }
+      } finally {
+        usersInFlightRef.current = null;
+        if (!silent) {
+          setIsUsersLoading(false);
+          setIsLoadingMoreUsers(false);
+        }
+      }
+    })();
+
+    usersInFlightRef.current = run;
+    return run;
   }, []);
 
+  const fetchUsers = useCallback(() => fetchUsersPage(1), [fetchUsersPage]);
+  const loadMoreUsers = useCallback(() => fetchUsersPage(usersPageRef.current + 1), [fetchUsersPage]);
   const fetchAdminProfile = fetchUsers;
 
   // ── SHOPS STATE ───────────────────────────────────────────────────────
@@ -363,109 +515,101 @@ export function AdminProvider({ children }) {
     return [];
   });
   const [isShopsLoading, setIsShopsLoading] = useState(false);
+  const [isLoadingMoreShops, setIsLoadingMoreShops] = useState(false);
+  const [shopsHasMore, setShopsHasMore] = useState(false);
+  const [shopsTotalCount, setShopsTotalCount] = useState(0);
   const [shopsError, setShopsError] = useState(null);
+  const shopsInFlightRef = useRef(null);
+  const shopsPageRef = useRef(1);
+  const shopsHasMoreRef = useRef(false);
 
-  const fetchShops = useCallback(async () => {
-    setIsShopsLoading(true);
-    setShopsError(null);
-    try {
-      let res = await authFetch(ALL_SHOPS_API_URL, { method: "GET" });
-      let data = await res.json().catch(() => null);
+  const extractShops = (d) =>
+    Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : Array.isArray(d?.shops) ? d.shops : null;
 
-      if ((!res.ok || !data) && res.status === 404) {
-        const fallbackUrl = ALL_SHOPS_API_URL.includes("/admin/shops/all")
-          ? ALL_SHOPS_API_URL.replace("/admin/shops/all", "/shop/all")
-          : ALL_SHOPS_API_URL.replace("/shop/all", "/admin/shops/all");
-        try {
-          const fallbackRes = await authFetch(fallbackUrl, { method: "GET" });
-          if (fallbackRes.ok) {
-            res = fallbackRes;
-            data = await fallbackRes.json().catch(() => null);
-          }
-        } catch (_) {}
-      }
-
-      const shopList = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.shops)
-        ? data.shops
-        : Array.isArray(data?.data)
-        ? data.data
-        : null;
-
-      if (res.ok && shopList !== null) {
-        const mapped = shopList.map((s) => {
-          const isActive =
-            s.is_active !== undefined
-              ? Boolean(s.is_active)
-              : s.account_status !== undefined
-              ? Boolean(s.account_status)
-              : s.status === "Suspended" || s.status === "Inactive"
-              ? false
-              : true;
-
-          const isOpen =
-            s.is_open !== undefined
-              ? Boolean(s.is_open)
-              : s.open_status !== undefined
-              ? Boolean(s.open_status)
-              : s.is_queue_active !== undefined
-              ? Boolean(s.is_queue_active)
-              : s.status === "Closed"
-              ? false
-              : s.status === "Open"
-              ? true
-              : isActive;
-
-          return {
-            id: s.shop_id || s.id,
-            name: s.shop_name || s.name || "Store Counter",
-            owner: s.owner_name || s.owner || "Owner",
-            ownerId: s.owner_id,
-            category: s.category || "General",
-            phone: s.phone || "—",
-            isActive,
-            isOpen,
-            status: isActive ? "Active" : "Inactive",
-            accountStatus: isActive ? "Active" : "Inactive",
-            openStatus: isOpen ? "Open" : "Closed",
-            operatingStatus: isOpen ? "Open" : "Closed",
-            currentServing: s.current_token || s.currentServing || "--",
-            waitingCount: s.waiting_count ?? s.waitingCount ?? 0,
-            avgWaitTime: s.average_wait_time ? `${s.average_wait_time} mins` : (s.avgWaitTime || "--"),
-            dailyTokens: s.daily_tokens ?? 0,
-            location: s.address || s.location || "Store Location",
-            timing: s.timing || "Regular Hours",
-            image: s.image || "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80",
-            rawShop: s,
-          };
-        });
-        setShopsData(mapped);
-        localStorage.setItem("ql_admin_shops_list", JSON.stringify(mapped));
-      } else {
-        setShopsData([]);
-        localStorage.removeItem("ql_admin_shops_list");
-      }
-    } catch (err) {
-      setShopsData([]);
-    } finally {
-      setIsShopsLoading(false);
+  const fetchShopsPage = useCallback(async (targetPage = 1, { silent = false } = {}) => {
+    const isFirstPage = targetPage === 1;
+    if (!isFirstPage && !shopsHasMoreRef.current) return;
+    if (shopsInFlightRef.current) {
+      return shopsInFlightRef.current;
     }
+
+    const run = (async () => {
+      if (!silent) {
+        if (isFirstPage) setIsShopsLoading(true);
+        else setIsLoadingMoreShops(true);
+        setShopsError(null);
+      }
+      try {
+        const { res, data, items: shopList, hasNext, totalRecords } = await fetchPageBatch(
+          ALL_SHOPS_API_URL,
+          targetPage,
+          ADMIN_PAGE_SIZE,
+          extractShops
+        );
+
+        if (res?.ok && shopList !== null) {
+          const mapped = shopList.filter(Boolean).map(mapApiShopToDashboard);
+          shopsPageRef.current = targetPage;
+          shopsHasMoreRef.current = hasNext;
+          setShopsHasMore(hasNext);
+          setShopsTotalCount(totalRecords || mapped.length);
+          setShopsData((prev) => {
+            const next = isFirstPage ? mapped : mergeUniqueById(prev, mapped);
+            safeCacheJson("ql_admin_shops_list", next);
+            return next;
+          });
+          setShopsError(null);
+        } else if (!silent) {
+          setShopsError(formatApiError(data, `Failed to load shops${res?.status ? ` (HTTP ${res.status})` : ""}.`));
+        }
+      } catch (err) {
+        if (!silent) {
+          console.error("Admin fetchShops error:", err);
+          setShopsError(formatFetchError(err, "Failed to load shops."));
+        }
+      } finally {
+        shopsInFlightRef.current = null;
+        if (!silent) {
+          setIsShopsLoading(false);
+          setIsLoadingMoreShops(false);
+        }
+      }
+    })();
+
+    shopsInFlightRef.current = run;
+    return run;
   }, []);
 
+  const fetchShops = useCallback(() => fetchShopsPage(1), [fetchShopsPage]);
+  const loadMoreShops = useCallback(() => fetchShopsPage(shopsPageRef.current + 1), [fetchShopsPage]);
+
+  const shopsDataRef = useRef(shopsData);
+  shopsDataRef.current = shopsData;
+
   const handleToggleShopOpen = useCallback(async (shopId) => {
+    const current = shopsDataRef.current.find((s) => String(s.id) === String(shopId));
+    const nextOpen = current ? !current.isOpen : true;
+    const raw = current?.rawShop || {};
+    const shopName = String(current?.name || raw.shop_name || "").trim();
+    const shopAddress = String(raw.address || "").trim();
+    const shopCity = String(current?.city || raw.city || "").trim();
+
     try {
-      await authFetch(SHOP_STATUS_API_URL, {
-        method: "PUT",
+      await authFetch(`${SHOP_UPDATE_API_URL.replace(/\/+$/, "")}/${shopId}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shop_id: Number(shopId) }),
+        body: JSON.stringify({
+          is_queue_open: nextOpen,
+          ...(shopName ? { shop_name: shopName } : {}),
+          ...(shopAddress ? { address: shopAddress } : {}),
+          ...(shopCity ? { city: shopCity } : {}),
+        }),
       }).catch(() => null);
     } catch (_) {}
 
     setShopsData((prev) => {
       const next = prev.map((s) => {
         if (String(s.id) === String(shopId)) {
-          const nextOpen = !s.isOpen;
           return {
             ...s,
             isOpen: nextOpen,
@@ -484,10 +628,8 @@ export function AdminProvider({ children }) {
 
   const handleToggleShopStatus = useCallback(async (shopId) => {
     try {
-      await authFetch(SHOP_STATUS_API_URL, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shop_id: Number(shopId) }),
+      await authFetch(`${SHOP_DELETE_API_URL.replace(/\/+$/, "")}/${shopId}`, {
+        method: "DELETE",
       }).catch(() => null);
     } catch (_) {}
 
@@ -517,6 +659,26 @@ export function AdminProvider({ children }) {
     fetchShops();
   }, [fetchOwners, fetchUsers, fetchShops]);
 
+  // Periodically auto-refresh admin lists silently while tab is visible
+  useEffect(() => {
+    const syncAdminLists = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!getAccessToken()) return;
+      if (ownersPageRef.current <= 1) fetchOwnersPage(1, { silent: true });
+      if (usersPageRef.current <= 1) fetchUsersPage(1, { silent: true });
+      if (shopsPageRef.current <= 1) fetchShopsPage(1, { silent: true });
+    };
+
+    const timerId = setInterval(syncAdminLists, 15000);
+    window.addEventListener("focus", syncAdminLists);
+    document.addEventListener("visibilitychange", syncAdminLists);
+    return () => {
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncAdminLists);
+      document.removeEventListener("visibilitychange", syncAdminLists);
+    };
+  }, [fetchOwnersPage, fetchUsersPage, fetchShopsPage]);
+
   // ── SUBSCRIPTIONS STATE ───────────────────────────────────────────────
   const [subscribersList, setSubscribersList] = useState(() => {
     const saved = localStorage.getItem("ql_admin_subscribers_list");
@@ -545,16 +707,12 @@ export function AdminProvider({ children }) {
   const [addOwnerModalOpen, setAddOwnerModalOpen] = useState(false);
   const [isAddingOwner, setIsAddingOwner] = useState(false);
   const [addOwnerError, setAddOwnerError] = useState("");
-  const [showAddOwnerPassword, setShowAddOwnerPassword] = useState(false);
-  const [showAddOwnerConfirmPassword, setShowAddOwnerConfirmPassword] = useState(false);
 
   const [newOwnerForm, setNewOwnerForm] = useState({
     fullname: "",
     name: "",
     email: "",
     phone: "",
-    password: "",
-    confirmPassword: "",
     max_shop_count: 5,
     maxShops: 5,
     address: "",
@@ -567,8 +725,6 @@ export function AdminProvider({ children }) {
     const fullname = (newOwnerForm.fullname || newOwnerForm.name || "").trim();
     const email = (newOwnerForm.email || "").trim().toLowerCase();
     const cleanPhone = (newOwnerForm.phone || "").replace(/\D/g, "");
-    const password = (newOwnerForm.password || "").trim();
-    const confirmPassword = (newOwnerForm.confirmPassword || "").trim();
     const address = (newOwnerForm.address || "").trim();
     const max_shop_count = Number(newOwnerForm.max_shop_count ?? newOwnerForm.maxShops ?? 5);
 
@@ -592,28 +748,6 @@ export function AdminProvider({ children }) {
       setAddOwnerError("Please enter the Address.");
       return;
     }
-    if (!password) {
-      setAddOwnerError("Please enter a Password.");
-      return;
-    }
-    if (getOwnerPasswordStrength(password) < 4) {
-      setAddOwnerError("Password must be Strong before registering (at least 8 characters, uppercase, lowercase, number, and special character).");
-      return;
-    }
-    if (!confirmPassword) {
-      setAddOwnerError("Please confirm your Password.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setAddOwnerError("Password and Confirm Password do not match.");
-      return;
-    }
-
-    let loggedUser = {};
-    try {
-      loggedUser = JSON.parse(localStorage.getItem("user") || "{}");
-    } catch (e) {}
-    const adminUserId = Number(loggedUser.user_id || loggedUser.userid || 1);
 
     setIsAddingOwner(true);
 
@@ -622,10 +756,8 @@ export function AdminProvider({ children }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          admin_user_id: adminUserId,
           fullname,
           email,
-          password,
           phone: cleanPhone.length === 10 ? cleanPhone : cleanPhone.slice(-10),
           address,
           max_shop_count,
@@ -636,11 +768,7 @@ export function AdminProvider({ children }) {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || data?.status === "failed" || data?.status === "error") {
-        const errorMsg =
-          (Array.isArray(data?.detail) ? data.detail.map((d) => d.msg).join(", ") : data?.detail) ||
-          data?.message ||
-          data?.error ||
-          "Failed to register owner in database.";
+        const errorMsg = formatApiError(data, "Failed to register owner in database.");
         setAddOwnerError(errorMsg);
         setIsAddingOwner(false);
         return;
@@ -655,15 +783,11 @@ export function AdminProvider({ children }) {
         name: "",
         email: "",
         phone: "",
-        password: "",
-        confirmPassword: "",
         max_shop_count: 5,
         maxShops: 5,
         address: "",
       });
-      setShowAddOwnerPassword(false);
-      setShowAddOwnerConfirmPassword(false);
-      showToast("New owner registered successfully in database!", "success");
+      showToast("New owner registered & password setup invite sent!", "success");
     } catch (err) {
       setIsAddingOwner(false);
       setAddOwnerError(err?.message || "Could not connect to the backend server. Please try again.");
@@ -680,26 +804,25 @@ export function AdminProvider({ children }) {
 
     setUpdatingOwnerStatusId(ownerId);
     try {
-      const res = await authFetch(OWNER_STATUS_API_URL, {
-        method: "PUT",
+      const res = await authFetch(`${OWNER_STATUS_API_URL.replace(/\/+$/, "")}/${ownerId}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          owner_id: Number(ownerId),
-          new_status: nextStatusBool,
+          status: nextStatusBool,
         }),
       });
 
       const data = await res.json().catch(() => null);
 
       if (!res.ok || (data && (data.status === "failed" || data.status === "error"))) {
-        const errMsg = data?.detail || data?.message || "Server rejected status update.";
+        const errMsg = formatApiError(data, "Server rejected status update.");
         showToast(`Failed to update status: ${errMsg}`, "error");
         return;
       }
 
       setOwnersData((prev) => {
         const updated = prev.map((o) => (o.id === ownerId ? { ...o, status: nextStatusStr } : o));
-        localStorage.setItem("ql_admin_owners_list", JSON.stringify(updated));
+        safeCacheJson("ql_admin_owners_list", updated);
         return updated;
       });
 
@@ -721,31 +844,25 @@ export function AdminProvider({ children }) {
 
     setDeletingOwnerId(ownerId);
     try {
-      // Attempt remote API call
-      try {
-        await authFetch(`${OWNER_DELETE_API_URL}?owner_id=${ownerId}`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ owner_id: Number(ownerId) }),
-        }).catch(() => null);
-      } catch (e) {
-        try {
-          await authFetch(OWNER_DELETE_API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ owner_id: Number(ownerId) }),
-          }).catch(() => null);
-        } catch (e2) {}
+      // Soft-deactivate owner via official PATCH /admin/owners/{owner_id} endpoint
+      const res = await authFetch(`${OWNER_STATUS_API_URL.replace(/\/+$/, "")}/${ownerId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: false }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status === "failed" || data?.status === "error") {
+        throw new Error(formatApiError(data, "Server rejected owner removal."));
       }
 
       // Update state and persistence
       setOwnersData((prev) => {
         const updated = prev.filter((o) => o.id !== ownerId);
-        localStorage.setItem("ql_admin_owners_list", JSON.stringify(updated));
+        safeCacheJson("ql_admin_owners_list", updated);
         return updated;
       });
 
-      showToast(`Shop Owner "${ownerName}" was successfully deleted!`, "success");
+      showToast(`Shop Owner "${ownerName}" was deactivated successfully!`, "success");
       return true;
     } catch (err) {
       showToast(`Could not delete owner: ${err.message || "Unknown error"}`, "error");
@@ -773,10 +890,13 @@ export function AdminProvider({ children }) {
   const handleOpenEditOwner = (owner) => {
     if (!owner) return;
     setEditingOwner(owner);
+    const digitsPhone = owner.phone && owner.phone !== "N/A"
+      ? String(owner.phone).replace(/\D/g, "").slice(-10)
+      : "";
     setEditOwnerForm({
       name: owner.name || "",
       email: owner.email || "",
-      phone: owner.phone && owner.phone !== "N/A" ? owner.phone : "",
+      phone: digitsPhone,
       address: owner.address && owner.address !== "N/A" ? owner.address : "",
       maxShops: owner.maxShops || 5,
       plan: owner.plan || "Enterprise Pro",
@@ -818,51 +938,31 @@ export function AdminProvider({ children }) {
     setEditOwnerError("");
 
     try {
-      // 1. Call official backend API: PUT /owner/update
-      const res = await authFetch(OWNER_UPDATE_API_URL, {
-        method: "PUT",
+      // 1. Call official backend API: PATCH /admin/owners/{owner_id}
+      const res = await authFetch(`${OWNER_UPDATE_API_URL.replace(/\/+$/, "")}/${ownerId}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          owner_id: ownerId,
           fullname: trimmedName,
           email: trimmedEmail,
           phone: cleanPhone,
           address: address,
           max_shop_count: max_shop_count,
           backup_id: 1,
+          status: editOwnerForm.status === "Active",
         }),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || data?.status === "failed" || data?.status === "error") {
-        const errorMsg =
-          (Array.isArray(data?.detail)
-            ? data.detail.map((d) => d.msg).join(", ")
-            : data?.detail) ||
-          data?.message ||
-          data?.error ||
-          "Failed to update owner details in database.";
+        const errorMsg = formatApiError(data, "Failed to update owner details in database.");
         setEditOwnerError(errorMsg);
         setIsSavingOwner(false);
         return;
       }
 
-      // 2. If status was changed in the edit modal, also update status via PUT /owner/status
-      if (editOwnerForm.status && editOwnerForm.status !== editingOwner.status) {
-        try {
-          await authFetch(OWNER_STATUS_API_URL, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              owner_id: ownerId,
-              new_status: editOwnerForm.status === "Active",
-            }),
-          });
-        } catch (_) {}
-      }
-
-      // 3. Re-fetch live owner records from database to keep everything in sync
+      // 2. Re-fetch live owner records from database to keep everything in sync
       await fetchOwners();
 
       setEditOwnerModalOpen(false);
@@ -951,30 +1051,18 @@ export function AdminProvider({ children }) {
 
     try {
       try {
-        // 1. Update user profile via official PUT /admin/user/update endpoint
-        await authFetch(USER_UPDATE_API_URL, {
-          method: "PUT",
+        // 1. Update user profile & status via official PATCH /admin/users/{user_id} endpoint
+        await authFetch(`${USER_UPDATE_API_URL.replace(/\/+$/, "")}/${editingUser.id}`, {
+          method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            user_id: Number(editingUser.id),
             fullname: trimmedName,
             email: trimmedEmail,
             phone: cleanPhone || null,
             address: (editUserForm.address || "").trim() || null,
+            status: editUserForm.status === "Active",
           }),
         }).catch(() => null);
-
-        // 2. If status was changed, update status via official PUT /admin/user/status endpoint
-        if (editUserForm.status && editUserForm.status !== editingUser.status) {
-          await authFetch(USER_STATUS_API_URL, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              user_id: Number(editingUser.id),
-              new_status: editUserForm.status === "Active",
-            }),
-          }).catch(() => null);
-        }
       } catch (err1) {}
 
       // Update state in usersData
@@ -1042,7 +1130,7 @@ export function AdminProvider({ children }) {
 
     try {
       const res = await authFetch(targetUrl, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -1111,7 +1199,7 @@ export function AdminProvider({ children }) {
       const targetUrl = ADMIN_PROFILE_UPDATE_API_URL;
 
       const res = await authFetch(targetUrl, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updatePayload),
       });
@@ -1119,11 +1207,7 @@ export function AdminProvider({ children }) {
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
-        let errorMsg = `Server error (${res.status})`;
-        if (typeof data?.detail === "string") errorMsg = data.detail;
-        else if (Array.isArray(data?.detail)) errorMsg = data.detail.map((d) => d.msg).join(", ");
-        else if (data?.message) errorMsg = data.message;
-        throw new Error(errorMsg);
+        throw new Error(formatApiError(data, `Server error (${res.status})`));
       }
 
       const updatedUser = {
@@ -1220,6 +1304,13 @@ export function AdminProvider({ children }) {
 
   // ── LOGOUT ────────────────────────────────────────────────────────────
   const handleLogout = () => {
+    const token = getAccessToken();
+    if (token) {
+      fetch(`${API_BASE_URL}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
     clearTokens();
     localStorage.removeItem("token");
     localStorage.removeItem("ql_admin_token");
@@ -1252,20 +1343,32 @@ export function AdminProvider({ children }) {
         setUserStatusFilter,
         ownersData,
         isOwnersLoading,
+        isLoadingMoreOwners,
+        ownersHasMore,
+        ownersTotalCount,
         ownersError,
         fetchOwners,
+        loadMoreOwners,
         usersData,
         isUsersLoading,
+        isLoadingMoreUsers,
+        usersHasMore,
+        usersTotalCount,
         usersError,
         fetchUsers,
+        loadMoreUsers,
         adminProfile,
         setAdminProfile,
         fetchAdminProfile,
         shopsData,
         setShopsData,
         isShopsLoading,
+        isLoadingMoreShops,
+        shopsHasMore,
+        shopsTotalCount,
         shopsError,
         fetchShops,
+        loadMoreShops,
         handleToggleShopOpen,
         handleToggleShopStatus,
         subscribersList,
@@ -1282,10 +1385,6 @@ export function AdminProvider({ children }) {
         isAddingOwner,
         addOwnerError,
         setAddOwnerError,
-        showAddOwnerPassword,
-        setShowAddOwnerPassword,
-        showAddOwnerConfirmPassword,
-        setShowAddOwnerConfirmPassword,
         handleAddOwnerSubmit,
         // Toggle Owner Status
         handleToggleOwnerStatus,

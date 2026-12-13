@@ -3,12 +3,8 @@ import { Link } from "react-router";
 import { useAdmin } from "../AdminContext";
 import { authFetch } from "../../apiClient";
 import {
-  STAT_METRICS,
   TOP_SHOPS,
-  REVENUE_BARS,
-  TIMELINE_ACTIVITIES,
   isRegularUser,
-  isDemoOwner,
   DASHBOARD_STATS_API_URL,
 } from "../adminData";
 
@@ -27,24 +23,35 @@ export function OverviewPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Fetch official telemetry from GET /dashboard/stats
+  // Fetch official telemetry from GET /dashboard/stats and auto-refresh while visible
   useEffect(() => {
     let mounted = true;
-    authFetch(DASHBOARD_STATS_API_URL, { method: "GET" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (mounted && data && typeof data === "object" && !data.detail) {
-          setDbStats(data);
-        }
-      })
-      .catch(() => {});
+    const loadStats = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      authFetch(DASHBOARD_STATS_API_URL, { method: "GET" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (mounted && data && typeof data === "object" && !data.detail) {
+            setDbStats(data);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadStats();
+    const timerId = setInterval(loadStats, 15000);
+    window.addEventListener("focus", loadStats);
+    document.addEventListener("visibilitychange", loadStats);
     return () => {
       mounted = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", loadStats);
+      document.removeEventListener("visibilitychange", loadStats);
     };
   }, []);
 
-  // Dynamic values based strictly on real state (excluding demo data)
-  const realOwners = (ownersData || []).filter((o) => !isDemoOwner(o));
+  // Dynamic values based on live owners and users from backend API
+  const realOwners = ownersData || [];
   const regularUsersCount = (usersData || []).filter((u) => isRegularUser(u, realOwners)).length;
 
   const metrics = [
@@ -130,31 +137,36 @@ export function OverviewPage() {
             </Link>
           </div>
           <div className="adm-card-body">
-            <div className="adm-bar-chart">
-              {REVENUE_BARS.map((b, index) => {
-                const isPeak = b.val >= 40;
-                return (
-                  <div key={b.month} className="adm-bar-col">
-                    {/* Floating SaaS tooltip showing exact tokens */}
-                    <div className="adm-bar-tooltip">
-                      <strong>{b.val}k</strong> tokens
+            {Array.isArray(dbStats?.monthly_tokens) && dbStats.monthly_tokens.length > 0 ? (
+              <div className="adm-bar-chart">
+                {dbStats.monthly_tokens.map((b, index) => {
+                  const isPeak = b.val >= 40;
+                  return (
+                    <div key={b.month} className="adm-bar-col">
+                      <div className="adm-bar-tooltip">
+                        <strong>{b.val}</strong> tokens
+                      </div>
+                      <div className="adm-bar-track">
+                        <div
+                          className={`adm-bar-fill ${isPeak ? "is-peak" : ""}`}
+                          style={{
+                            height: isChartAnimated ? `${b.heightPct || 0}%` : "0%",
+                            transitionDelay: `${index * 45}ms`,
+                          }}
+                          title={`${b.val} tokens (${b.month})`}
+                        />
+                      </div>
+                      <span className="adm-bar-label">{b.month}</span>
                     </div>
-
-                    <div className="adm-bar-track">
-                      <div
-                        className={`adm-bar-fill ${isPeak ? "is-peak" : ""}`}
-                        style={{
-                          height: isChartAnimated ? `${b.heightPct}%` : "0%",
-                          transitionDelay: `${index * 45}ms`,
-                        }}
-                        title={`${b.val * 1000} tokens (${b.month} 2026)`}
-                      />
-                    </div>
-                    <span className="adm-bar-label">{b.month}</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ padding: "56px 16px", textAlign: "center", color: "var(--adm-text-muted)", fontSize: "13px" }}>
+                <span style={{ fontSize: "28px", display: "block", marginBottom: "8px" }}>📊</span>
+                No monthly token telemetry recorded yet. Real traffic charts will populate as queue tokens are processed.
+              </div>
+            )}
           </div>
         </div>
 
@@ -212,18 +224,35 @@ export function OverviewPage() {
             </div>
           </div>
           <div className="adm-card-body">
-            <div className="adm-timeline">
-              {TIMELINE_ACTIVITIES.map((act) => (
-                <div key={act.id} className="adm-timeline-item">
-                  <div className="adm-timeline-dot" />
-                  <div className="adm-timeline-content">
-                    <div className="adm-timeline-title">{act.title}</div>
-                    <div className="adm-timeline-desc">{act.desc}</div>
-                    <div className="adm-timeline-time">{act.time}</div>
+            {realOwners.length === 0 && (shopsData || []).length === 0 && regularUsersCount === 0 ? (
+              <div style={{ padding: "36px 12px", textAlign: "center", color: "var(--adm-text-muted)", fontSize: "13px" }}>
+                <span style={{ fontSize: "28px", display: "block", marginBottom: "8px" }}>📡</span>
+                No platform activity recorded yet.
+              </div>
+            ) : (
+              <div className="adm-timeline">
+                {realOwners.slice(0, 2).map((owner) => (
+                  <div key={`own-${owner.id}`} className="adm-timeline-item">
+                    <div className="adm-timeline-dot" />
+                    <div className="adm-timeline-content">
+                      <div className="adm-timeline-title">Merchant Registered: {owner.name}</div>
+                      <div className="adm-timeline-desc">{owner.email} • {owner.shops ?? 0} shops</div>
+                      <div className="adm-timeline-time">{owner.joinedOn || "Active"}</div>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+                {(shopsData || []).slice(0, 2).map((shop) => (
+                  <div key={`shop-${shop.id}`} className="adm-timeline-item">
+                    <div className="adm-timeline-dot" />
+                    <div className="adm-timeline-content">
+                      <div className="adm-timeline-title">Counter Outlet: {shop.name}</div>
+                      <div className="adm-timeline-desc">{shop.category || "General"} • {shop.openStatus || "Active"}</div>
+                      <div className="adm-timeline-time">Now Serving: {shop.currentServing || "--"}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

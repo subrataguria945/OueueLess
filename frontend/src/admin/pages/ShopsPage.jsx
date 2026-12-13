@@ -1,13 +1,20 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useAdmin } from "../AdminContext";
+import { ShopImage } from "../../ShopAvatar";
+import { InfiniteScrollSentinel, InfiniteScrollFooter } from "../components/InfiniteScrollTrigger";
 
 export function ShopsPage() {
   const navigate = useNavigate();
   const {
     shopsData,
     isShopsLoading,
+    isLoadingMoreShops,
+    shopsHasMore,
+    shopsTotalCount,
+    shopsError,
     fetchShops,
+    loadMoreShops,
     searchQuery,
     setSearchQuery,
     shopCategoryFilter,
@@ -15,6 +22,10 @@ export function ShopsPage() {
     setSelectedShopDetail,
     handleToggleShopOpen,
   } = useAdmin();
+
+  useEffect(() => {
+    fetchShops();
+  }, [fetchShops]);
 
   const [shopStatusFilter, setShopStatusFilter] = useState("All");
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
@@ -60,22 +71,23 @@ export function ShopsPage() {
   const statusFilters = ["All", "Open Now", "Closed", "Active Outlets"];
 
   // Metrics
-  const totalShopsCount = shopsData.length;
+  const totalShopsCount = shopsTotalCount || shopsData.length;
   const openShopsCount = shopsData.filter((s) => s.isOpen !== undefined ? s.isOpen : (s.status === "Open" || s.status === "Active")).length;
-  const closedShopsCount = totalShopsCount - openShopsCount;
+  const closedShopsCount = shopsData.length - openShopsCount;
   const activeShopsCount = shopsData.filter((s) => s.isActive !== undefined ? s.isActive : (s.status !== "Inactive" && s.status !== "Suspended")).length;
 
-  const filteredShops = shopsData.filter((shop) => {
+  const filteredShops = (shopsData || []).filter((shop) => {
+    if (!shop) return false;
     const isOpen = shop.isOpen !== undefined ? shop.isOpen : (shop.status === "Open" || shop.status === "Active");
     const isActive = shop.isActive !== undefined ? shop.isActive : (shop.status !== "Inactive" && shop.status !== "Suspended");
 
-    const q = searchQuery.toLowerCase().trim();
+    const q = (searchQuery || "").toLowerCase().trim();
     const matchSearch =
       !q ||
-      shop.name.toLowerCase().includes(q) ||
-      shop.owner.toLowerCase().includes(q) ||
-      shop.location.toLowerCase().includes(q) ||
-      shop.category.toLowerCase().includes(q);
+      String(shop.name || "").toLowerCase().includes(q) ||
+      String(shop.owner || "").toLowerCase().includes(q) ||
+      String(shop.location || "").toLowerCase().includes(q) ||
+      String(shop.category || "").toLowerCase().includes(q);
 
     const matchCategory = shopCategoryFilter === "All" || shop.category === shopCategoryFilter;
 
@@ -310,8 +322,18 @@ export function ShopsPage() {
         </div>
       </div>
 
+      {/* Error alert if any */}
+      {shopsError && (
+        <div className="adm-alert adm-alert-danger" style={{ marginBottom: "16px" }}>
+          <span>⚠️ {shopsError}</span>
+          <button type="button" className="adm-btn adm-btn-sm adm-btn-secondary" onClick={fetchShops}>
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Shops Grid or Empty State */}
-      {isShopsLoading ? (
+      {isShopsLoading && shopsData.length === 0 ? (
         <div className="adm-card" style={{ padding: "60px 20px", textAlign: "center" }}>
           <div className="adm-loading-spinner" />
           <h3 style={{ marginTop: "12px", fontSize: "16px", color: "var(--adm-text)" }}>Loading Registered Shops...</h3>
@@ -321,20 +343,21 @@ export function ShopsPage() {
         <div className="adm-card" style={{ padding: "60px 20px", textAlign: "center" }}>
           <span style={{ fontSize: "40px" }}>🏪</span>
           <h3 style={{ margin: "14px 0 6px", fontSize: "18px", color: "var(--adm-text)" }}>
-            {searchQuery || shopCategoryFilter !== "All" ? "No Matching Shops Found" : "No Registered Shops"}
+            {searchQuery || shopCategoryFilter !== "All" || shopStatusFilter !== "All" ? "No Matching Shops Found" : "No Registered Shops"}
           </h3>
           <p style={{ color: "var(--adm-text-muted)", fontSize: "13px", maxWidth: "420px", margin: "0 auto 16px" }}>
-            {searchQuery || shopCategoryFilter !== "All"
+            {searchQuery || shopCategoryFilter !== "All" || shopStatusFilter !== "All"
               ? "No store counters match your current filter or search criteria."
               : "There are currently no store outlets or counter queues registered in the system."}
           </p>
-          {(searchQuery || shopCategoryFilter !== "All") && (
+          {(searchQuery || shopCategoryFilter !== "All" || shopStatusFilter !== "All") && (
             <button
               type="button"
               className="adm-btn adm-btn-secondary"
               onClick={() => {
                 setSearchQuery("");
                 setShopCategoryFilter("All");
+                setShopStatusFilter("All");
               }}
             >
               Reset Filters
@@ -380,9 +403,8 @@ export function ShopsPage() {
                       </td>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                          <img
-                            src={shop.image}
-                            alt={shop.name}
+                          <ShopImage
+                            shop={shop}
                             style={{
                               width: "38px",
                               height: "38px",
@@ -391,6 +413,24 @@ export function ShopsPage() {
                               flexShrink: 0,
                               border: "1px solid var(--adm-border)",
                             }}
+                            fallback={
+                              <div
+                                style={{
+                                  width: "38px",
+                                  height: "38px",
+                                  borderRadius: "8px",
+                                  background: "var(--adm-surface-subtle)",
+                                  border: "1px solid var(--adm-border)",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  fontSize: "18px",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                🏪
+                              </div>
+                            }
                           />
                           <div>
                             <div style={{ fontWeight: 600, color: "var(--adm-text)", fontSize: "13.5px" }}>
@@ -516,18 +556,30 @@ export function ShopsPage() {
                     </tr>
                   );
                 })}
+                <InfiniteScrollSentinel
+                  hasMore={shopsHasMore}
+                  isLoadingMore={isLoadingMoreShops}
+                  onLoadMore={loadMoreShops}
+                  asTableRow
+                  colSpan={11}
+                  loadedCount={shopsData.length}
+                />
               </tbody>
             </table>
           </div>
-          <div className="adm-table-footer">
-            <span>
-              Showing <strong>{filteredShops.length}</strong> of <strong>{shopsData.length}</strong> registered shops
-            </span>
-          </div>
+          <InfiniteScrollFooter
+            loadedCount={filteredShops.length}
+            totalCount={totalShopsCount}
+            hasMore={shopsHasMore}
+            isLoadingMore={isLoadingMoreShops}
+            onLoadMore={loadMoreShops}
+            itemLabel="shops"
+          />
         </div>
       ) : (
-        <div className="adm-shops-grid">
-          {filteredShops.map((shop) => {
+        <>
+          <div className="adm-shops-grid">
+            {filteredShops.map((shop) => {
             const isOpen = shop.isOpen !== undefined ? shop.isOpen : (shop.status === "Open" || shop.status === "Active");
             const isActive = shop.isActive !== undefined ? shop.isActive : (shop.status !== "Inactive" && shop.status !== "Suspended");
 
@@ -543,7 +595,24 @@ export function ShopsPage() {
                 title={`Click to view details & live queue for ${shop.name}`}
               >
                 <div className="adm-shop-card-image-wrap">
-                  <img src={shop.image} alt={shop.name} className="adm-shop-card-img" />
+                  <ShopImage
+                    shop={shop}
+                    className="adm-shop-card-img"
+                    fallback={
+                      <div
+                        className="adm-shop-card-img"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: "40px",
+                          background: "var(--adm-surface-subtle)",
+                        }}
+                      >
+                        🏪
+                      </div>
+                    }
+                  />
 
                   {/* Open / Closed Live Badge (Top-Right) */}
                   <span
@@ -654,7 +723,23 @@ export function ShopsPage() {
               </div>
             );
           })}
-        </div>
+          </div>
+          <InfiniteScrollSentinel
+            hasMore={shopsHasMore}
+            isLoadingMore={isLoadingMoreShops}
+            onLoadMore={loadMoreShops}
+            loadedCount={shopsData.length}
+          />
+          <InfiniteScrollFooter
+            loadedCount={filteredShops.length}
+            totalCount={totalShopsCount}
+            hasMore={shopsHasMore}
+            isLoadingMore={isLoadingMoreShops}
+            onLoadMore={loadMoreShops}
+            itemLabel="shops"
+            className="adm-grid-pagination-bar"
+          />
+        </>
       )}
     </div>
   );

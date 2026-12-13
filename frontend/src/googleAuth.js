@@ -50,8 +50,8 @@ export async function syncGoogleUserWithDatabase(googleUser) {
   ).trim();
 
   try {
-    // 1. Call official backend Google Auth endpoint: POST /auth/google
-    let res = await fetch(GOOGLE_AUTH_API_URL, {
+    // Call official backend Google Auth endpoint: POST /auth/google
+    const res = await fetch(GOOGLE_AUTH_API_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -60,23 +60,6 @@ export async function syncGoogleUserWithDatabase(googleUser) {
         google_id: googleId,
       }),
     });
-
-    if (!res.ok && res.status === 404) {
-      try {
-        const fallbackRes = await fetch("https://queueless-backend-b2qh.onrender.com/user/google", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fullname,
-            email,
-            google_id: googleId,
-          }),
-        });
-        if (fallbackRes.ok || fallbackRes.status !== 404) {
-          res = fallbackRes;
-        }
-      } catch (_) {}
-    }
 
     const data = await res.json().catch(() => ({}));
 

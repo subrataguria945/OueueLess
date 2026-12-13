@@ -1464,8 +1464,8 @@
 
 .ql-shop-avatar-box,
 .ql-shop-avatar-icon {
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   border-radius: 12px;
   background: #eff6ff;
   color: #1665d8;
@@ -1476,6 +1476,14 @@
   font-weight: 700;
   flex-shrink: 0;
   border: 1px solid #dbeafe;
+  overflow: hidden;
+}
+
+.ql-shop-avatar-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .ql-shop-info {

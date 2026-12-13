@@ -1,8 +1,8 @@
-import React from "react";
 import { useCustomer } from "../CustomerContext";
+import { TokenQrCode } from "./TokenQrCode";
 
 export function TokenQRModal() {
-  const { qrModalOpen, setQrModalOpen, selectedTokenForQr } = useCustomer();
+  const { qrModalOpen, setQrModalOpen, selectedTokenForQr, customerProfile } = useCustomer();
 
   if (!qrModalOpen || !selectedTokenForQr) return null;
 
@@ -26,48 +26,9 @@ export function TokenQRModal() {
             <h1 className="cst-qr-token-number">{selectedTokenForQr.tokenNumber}</h1>
             <h4 className="cst-qr-shop-name">{selectedTokenForQr.shopName}</h4>
 
-            {/* SVG Digital QR Code */}
+            {/* Real Scannable QR Code */}
             <div className="cst-qr-box">
-              <svg viewBox="0 0 100 100" width="100%" height="100%" fill="#0b192c">
-                {/* QR corner marks */}
-                <rect x="5" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                <rect x="9" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                <rect x="13" y="13" width="10" height="10" fill="#1665d8" />
-
-                <rect x="69" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                <rect x="73" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                <rect x="77" y="13" width="10" height="10" fill="#1665d8" />
-
-                <rect x="5" y="69" width="26" height="26" fill="#1665d8" rx="4" />
-                <rect x="9" y="73" width="18" height="18" fill="#ffffff" rx="2" />
-                <rect x="13" y="77" width="10" height="10" fill="#1665d8" />
-
-                {/* QR data pattern dots */}
-                <rect x="36" y="8" width="6" height="6" />
-                <rect x="46" y="14" width="6" height="6" />
-                <rect x="56" y="8" width="6" height="6" />
-                <rect x="36" y="24" width="6" height="6" />
-                <rect x="46" y="28" width="6" height="6" />
-                <rect x="56" y="22" width="6" height="6" />
-
-                <rect x="8" y="38" width="6" height="6" />
-                <rect x="18" y="44" width="6" height="6" />
-                <rect x="28" y="38" width="6" height="6" />
-                <rect x="38" y="40" width="8" height="8" fill="#1665d8" />
-                <rect x="52" y="42" width="6" height="6" />
-                <rect x="64" y="38" width="6" height="6" />
-                <rect x="76" y="44" width="6" height="6" />
-                <rect x="86" y="38" width="6" height="6" />
-
-                <rect x="38" y="56" width="6" height="6" />
-                <rect x="48" y="62" width="6" height="6" />
-                <rect x="58" y="56" width="6" height="6" />
-                <rect x="38" y="74" width="6" height="6" />
-                <rect x="48" y="80" width="6" height="6" />
-                <rect x="58" y="72" width="6" height="6" />
-                <rect x="72" y="68" width="8" height="8" />
-                <rect x="84" y="78" width="6" height="6" />
-              </svg>
+              <TokenQrCode token={selectedTokenForQr} customer={customerProfile} />
             </div>
 
             {/* Token Meta Grid */}
@@ -86,21 +47,37 @@ export function TokenQRModal() {
               }}
             >
               <div>
-                <span style={{ color: "var(--cst-text-muted)" }}>Service:</span>
-                <div style={{ fontWeight: 700, color: "var(--cst-text)" }}>
-                  {selectedTokenForQr.service || "Standard Service"}
+                <span style={{ color: "var(--cst-text-muted)" }}>Your Token:</span>
+                <div style={{ fontWeight: 800, color: "var(--cst-primary)" }}>
+                  {selectedTokenForQr.tokenNumber}
                 </div>
               </div>
               <div>
-                <span style={{ color: "var(--cst-text-muted)" }}>Counter:</span>
+                <span style={{ color: "var(--cst-text-muted)" }}>Now Serving:</span>
                 <div style={{ fontWeight: 700, color: "var(--cst-text)" }}>
-                  {selectedTokenForQr.counter || "Counter #01"}
+                  {selectedTokenForQr.currentServing || "--"}
+                </div>
+              </div>
+              <div>
+                <span style={{ color: "var(--cst-text-muted)" }}>People Ahead:</span>
+                <div style={{ fontWeight: 800, color: "var(--cst-primary)" }}>
+                  {selectedTokenForQr.peopleAhead ?? 0} ahead
                 </div>
               </div>
               <div>
                 <span style={{ color: "var(--cst-text-muted)" }}>Est. Turn:</span>
                 <div style={{ fontWeight: 700, color: "var(--cst-green-text)" }}>
-                  {selectedTokenForQr.estWait || "In ~9 mins"}
+                  {selectedTokenForQr.estWait && selectedTokenForQr.estWait !== "--"
+                    ? selectedTokenForQr.estWait
+                    : selectedTokenForQr.estWaitMins
+                    ? `~${selectedTokenForQr.estWaitMins} mins`
+                    : "--"}
+                </div>
+              </div>
+              <div>
+                <span style={{ color: "var(--cst-text-muted)" }}>Service:</span>
+                <div style={{ fontWeight: 700, color: "var(--cst-text)" }}>
+                  {selectedTokenForQr.service || "Standard Service"}
                 </div>
               </div>
               <div>

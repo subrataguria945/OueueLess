@@ -4,12 +4,11 @@ import { useCustomer } from "../CustomerContext";
 export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
   const { shops, openBookModal } = useCustomer();
 
-  const [currentDate, setCurrentDate] = useState(new Date(2026, 10, 1)); // November 2026
+  const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDateStr, setSelectedDateStr] = useState(() => {
     return new Date().toISOString().split("T")[0];
   });
-  const [selectedShopId, setSelectedShopId] = useState(1);
-  const [selectedSlot, setSelectedSlot] = useState("10:00 AM - 10:30 AM");
+  const [selectedShopId, setSelectedShopId] = useState("");
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth(); // 0-indexed
@@ -38,30 +37,24 @@ export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
   const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
   const prevMonthDays = new Date(year, month, 0).getDate();
 
-  // Availability algorithm based on date
+  const selectedShop = shops.find((s) => s.id === Number(selectedShopId)) || shops[0] || null;
+
+  // Availability based purely on real shop open/closed status (no fake seeded slot counts)
   const getDayAvailability = (dayNum, isCurrentMonth) => {
     if (!isCurrentMonth) return { status: "closed", label: "Closed", slotsCount: 0 };
+    if (!selectedShop) return { status: "closed", label: "No Shop", slotsCount: 0 };
 
     const dateObj = new Date(year, month, dayNum);
     const dayOfWeek = dateObj.getDay();
 
-    // Sunday = limited or closed
     if (dayOfWeek === 0) {
-      if (dayNum % 2 === 0) {
-        return { status: "closed", label: "Holiday", slotsCount: 0 };
-      }
-      return { status: "limited", label: "2 Slots", slotsCount: 2 };
+      return { status: "closed", label: "Sunday Closed", slotsCount: 0 };
+    }
+    if (selectedShop.status === "closed") {
+      return { status: "closed", label: "Closed", slotsCount: 0 };
     }
 
-    // Pseudo-deterministic pattern for realistic shop availability
-    const seed = (dayNum * 7 + selectedShopId * 13) % 10;
-    if (seed < 5) {
-      return { status: "available", label: "Available", slotsCount: 8 + (dayNum % 6) };
-    } else if (seed < 8) {
-      return { status: "limited", label: "Filling Fast", slotsCount: 2 + (dayNum % 3) };
-    } else {
-      return { status: "full", label: "Full", slotsCount: 0 };
-    }
+    return { status: "available", label: "Open", slotsCount: 0 };
   };
 
   // Calendar cells
@@ -106,8 +99,6 @@ export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
     });
   }
 
-  const selectedShop = shops.find((s) => s.id === Number(selectedShopId)) || shops[0];
-
   // Formatted date string for panel header
   const getSelectedDateDisplay = () => {
     if (!selectedDateStr) return "Today";
@@ -121,19 +112,8 @@ export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
     });
   };
 
-  // Time slots for selected date & shop
-  const sampleSlots = [
-    { time: "09:30 AM - 10:00 AM", available: true, count: 5, category: "Morning" },
-    { time: "10:30 AM - 11:00 AM", available: true, count: 4, category: "Morning" },
-    { time: "11:30 AM - 12:00 PM", available: true, count: 2, category: "Morning" },
-    { time: "01:30 PM - 02:00 PM", available: true, count: 6, category: "Afternoon" },
-    { time: "02:30 PM - 03:00 PM", available: false, count: 0, category: "Afternoon" },
-    { time: "03:30 PM - 04:00 PM", available: true, count: 3, category: "Afternoon" },
-    { time: "05:00 PM - 05:30 PM", available: true, count: 4, category: "Evening" },
-    { time: "06:30 PM - 07:00 PM", available: true, count: 1, category: "Evening" },
-  ];
-
   const handleBookFromCalendar = () => {
+    if (!selectedShop) return;
     openBookModal(selectedShop, selectedDateStr);
     if (onSelectDateAndShop) {
       onSelectDateAndShop(selectedDateStr, selectedShop);
@@ -274,70 +254,50 @@ export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
             <label className="cst-panel-section-title">Select Shop to Check</label>
             <select
               className="cst-shop-select-box"
-              value={selectedShopId}
+              value={selectedShop?.id || ""}
               onChange={(e) => setSelectedShopId(Number(e.target.value))}
+              disabled={shops.length === 0}
             >
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.icon} {s.name} ({s.categoryLabel})
-                </option>
-              ))}
+              {shops.length === 0 ? (
+                <option value="">No registered shops available</option>
+              ) : (
+                shops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.icon} {s.name} ({s.categoryLabel})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
-          {/* Available Slots Header */}
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-              <span className="cst-panel-section-title" style={{ margin: 0 }}>
-                Available Time Slots
-              </span>
-              <span style={{ fontSize: "12px", color: "var(--cst-green-text)", fontWeight: 700 }}>
-                ● 7 Slots Open
-              </span>
-            </div>
-
-            {/* Slots Grid */}
-            <div className="cst-slots-grid">
-              {sampleSlots.map((slot) => (
-                <div
-                  key={slot.time}
-                  className={`cst-slot-chip ${selectedSlot === slot.time ? "selected" : ""} ${
-                    !slot.available ? "disabled" : ""
-                  }`}
-                  onClick={() => {
-                    if (slot.available) setSelectedSlot(slot.time);
-                  }}
-                >
-                  <span className="cst-slot-time">{slot.time}</span>
-                  <span
-                    className={`cst-slot-availability ${
-                      !slot.available ? "red" : slot.count <= 2 ? "amber" : "green"
-                    }`}
-                  >
-                    ● {slot.available ? `${slot.count} tokens left` : "Full / Closed"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Selected Booking Summary */}
+          {/* Live Queue Status Summary */}
           <div
             style={{
-              padding: "12px",
+              padding: "14px",
               borderRadius: "var(--cst-radius)",
               background: "var(--cst-surface-subtle)",
-              fontSize: "12.5px",
+              fontSize: "13px",
               display: "flex",
               flexDirection: "column",
-              gap: "4px",
+              gap: "8px",
             }}
           >
-            <div style={{ color: "var(--cst-text-muted)" }}>
-              Destination: <strong style={{ color: "var(--cst-text)" }}>{selectedShop.name}</strong>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="cst-panel-section-title" style={{ margin: 0 }}>
+                Live Walk-in Queue
+              </span>
+              <span style={{ fontSize: "12px", color: selectedShop?.status === "closed" || shops.length === 0 ? "var(--cst-red-text)" : "var(--cst-green-text)", fontWeight: 700 }}>
+                ● {shops.length === 0 ? "No Shop Selected" : selectedShop?.status === "closed" ? "Closed" : "Queue Active"}
+              </span>
             </div>
             <div style={{ color: "var(--cst-text-muted)" }}>
-              Selected Slot: <strong style={{ color: "var(--cst-primary)" }}>{selectedSlot}</strong>
+              Destination: <strong style={{ color: "var(--cst-text)" }}>{selectedShop?.name || "No Shop Selected"}</strong>
+            </div>
+            <div style={{ color: "var(--cst-text-muted)" }}>
+              People Waiting Ahead: <strong style={{ color: "var(--cst-primary)" }}>{selectedShop?.waitingCount ?? 0}</strong>
+            </div>
+            <div style={{ color: "var(--cst-text-muted)" }}>
+              Now Serving: <strong style={{ color: "var(--cst-text)" }}>{selectedShop?.currentToken || "--"}</strong>
             </div>
           </div>
 
@@ -346,8 +306,9 @@ export function CustomerAvailabilityCalendar({ onSelectDateAndShop }) {
             type="button"
             className="cst-btn-book-slot"
             onClick={handleBookFromCalendar}
+            disabled={!selectedShop}
           >
-            <span>Book Token for this Date</span>
+            <span>Book Live Queue Token</span>
             <span>→</span>
           </button>
         </div>

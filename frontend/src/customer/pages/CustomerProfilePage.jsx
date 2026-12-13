@@ -53,12 +53,12 @@ export function CustomerProfilePage() {
               border: "2px solid var(--cst-primary-border)",
             }}
           >
-            {name.charAt(0).toUpperCase()}
+            {name ? name.charAt(0).toUpperCase() : "C"}
           </div>
           <div>
-            <h3 style={{ margin: "0 0 4px", fontSize: "18px", color: "var(--cst-text)" }}>{name}</h3>
+            <h3 style={{ margin: "0 0 4px", fontSize: "18px", color: "var(--cst-text)" }}>{name || "Customer"}</h3>
             <span style={{ fontSize: "13px", color: "var(--cst-text-muted)" }}>
-              {customerProfile.role} • Member since {customerProfile.memberSince}
+              {customerProfile.role || "Customer"} • Member since {customerProfile.memberSince || "Recently"}
             </span>
           </div>
         </div>

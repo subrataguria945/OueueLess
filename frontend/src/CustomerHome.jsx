@@ -1,7 +1,34 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { AdminImageCropModal } from "./AdminImageCropModal";
-import { checkIsOwner, formatMemberSince, formatName } from "./authRole";
+import { checkIsAdmin, checkIsOwner, formatMemberSince, formatName } from "./authRole";
+import { ShopAvatar } from "./ShopAvatar";
+import { loadCachedCustomerShops, fetchCustomerShops, fetchActiveShopsByPincode } from "./shopUtils";
+import {
+  safeCacheJson,
+  EMPTY_CUSTOMER_PROFILE,
+  hasCustomerSession,
+  clearCustomerSession,
+} from "./apiClient";
+import {
+  fetchCustomerProfileFromApi,
+  fetchCustomerBookingsFromApi,
+  updateCustomerProfileInApi,
+  changeCustomerPasswordInApi,
+  bookCustomerTokenInApi,
+  cancelCustomerTokenInApi,
+  fetchShopServiceDetails,
+  isActiveTokenStatus,
+  persistUpdatedCustomerUser,
+  loadCustomerAccountBookings,
+  saveCustomerAccountBookings,
+} from "./customer/customerApi";
+import { CustomerShopsMap } from "./customer/components/CustomerShopsMap";
+import { LocationPermissionModal } from "./customer/components/LocationPermissionModal";
+import { ShopDetailsModal } from "./customer/components/ShopDetailsModal";
+import { TokenQrCode } from "./customer/components/TokenQrCode";
+import { useCustomerLocation } from "./customer/useCustomerLocation";
+import { getShopDistanceKm, formatDistanceLabel } from "./locationUtils";
 import "./CustomerHome.css";
 
 export function CustomerHome() {
@@ -9,7 +36,6 @@ export function CustomerHome() {
   const searchInputRef = useRef(null);
   const shopsSectionRef = useRef(null);
   const howItWorksRef = useRef(null);
-  const calendarSectionRef = useRef(null);
   const fileInputRef = useRef(null);
   const profileMenuRef = useRef(null);
 
@@ -18,7 +44,9 @@ export function CustomerHome() {
   const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState("Select Location");
   const [searchKeyword, setSearchKeyword] = useState("");
+  const [pincodeShopsResult, setPincodeShopsResult] = useState(null);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [showShopsMap, setShowShopsMap] = useState(false);
 
   // Read current user from localStorage / sessionStorage
   const [currentUser, setCurrentUser] = useState(() => {
@@ -28,35 +56,28 @@ export function CustomerHome() {
       if (token && userStr) {
         return JSON.parse(userStr);
       }
-    } catch {}
+    } catch { }
     return null;
   });
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("ql_admin_token");
-    localStorage.removeItem("user");
-    localStorage.removeItem("role");
-    localStorage.removeItem("refresh_token");
-    sessionStorage.clear();
-    setCurrentUser(null);
-    setProfileDropdownOpen(false);
-    navigate("/");
-  };
-
-  // If stored session belongs to an Owner, clear and log out
-  useEffect(() => {
-    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
-    const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-    if (token && userStr) {
-      try {
-        const u = JSON.parse(userStr);
-        if (checkIsOwner({ user: u, token })) {
-          handleLogout();
-        }
-      } catch {}
-    }
-  }, []);
+  const {
+    userLocation,
+    isLocating,
+    locationNotice,
+    locationError,
+    permissionStatus,
+    locationModalOpen,
+    setLocationModalOpen,
+    dismissLocationModal,
+    handleDetectCurrentLocation,
+    handleUseApproximateLocation,
+    handleSetCustomLocation,
+    handleClearLocation,
+    sortShopsByDistance,
+  } = useCustomerLocation({
+    autoDetect: Boolean(currentUser),
+    watchPosition: Boolean(currentUser),
+  });
 
   // Profile Dropdown state
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -78,6 +99,9 @@ export function CustomerHome() {
   const [cropImageSrc, setCropImageSrc] = useState(null);
 
   const [profileData, setProfileData] = useState(() => {
+    if (!hasCustomerSession()) {
+      return { ...EMPTY_CUSTOMER_PROFILE };
+    }
     let name = "";
     let email = "";
     let phone = "";
@@ -100,22 +124,15 @@ export function CustomerHome() {
           u.avatar ||
           u.avatarImg ||
           localStorage.getItem("customerAvatar") ||
-          (() => {
-            try {
-              const adm = JSON.parse(localStorage.getItem("ql_admin_profile") || "{}");
-              return adm.avatarImg || null;
-            } catch {
-              return null;
-            }
-          })() ||
           null;
         joined = u.joined_date || null;
         role = u.user_role || u.role || "Customer";
         userId = u.user_id || u.id || null;
       }
-    } catch {}
+    } catch { }
 
     return {
+      ...EMPTY_CUSTOMER_PROFILE,
       userId,
       name,
       fullname: name,
@@ -127,9 +144,6 @@ export function CustomerHome() {
       role: role === "Customer" || role === "CUSTOMER" ? "Customer" : role,
       joined_date: joined,
       memberSince: joined ? formatMemberSince(joined) : "Recently",
-      smsAlerts: true,
-      whatsappUpdates: true,
-      soundAlerts: true,
     };
   });
 
@@ -139,159 +153,147 @@ export function CustomerHome() {
     confirmPass: "",
   });
 
-  // User booking tokens - purely from real activity, zero fake demo data
+  // User booking tokens - purely from authenticated session activity, zero stale data
   const [tokenHistory, setTokenHistory] = useState(() => {
+    if (!hasCustomerSession()) return [];
     try {
       const saved = localStorage.getItem("customer_token_history");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch { }
+    return loadCustomerAccountBookings().history;
   });
 
-  // Active Token live turn state (loads saved booking or defaults to null)
+  // Active Token live turn state (only loaded for authenticated sessions)
   const [activeToken, setActiveToken] = useState(() => {
+    if (!hasCustomerSession()) return null;
     try {
       const saved = localStorage.getItem("activeToken");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return null;
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch { }
+    return loadCustomerAccountBookings().activeToken;
   });
 
   useEffect(() => {
-    if (activeToken) {
+    if (currentUser && activeToken) {
       localStorage.setItem("activeToken", JSON.stringify(activeToken));
     } else {
       localStorage.removeItem("activeToken");
     }
-  }, [activeToken]);
+    if (currentUser && hasCustomerSession()) {
+      saveCustomerAccountBookings({ activeToken, history: tokenHistory });
+    }
+  }, [activeToken, tokenHistory, currentUser]);
 
-  // Calendar State
-  const [calendarMonthDate, setCalendarMonthDate] = useState(() => new Date());
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => {
-    return new Date().toISOString().split("T")[0];
-  });
-  const [calendarShopId, setCalendarShopId] = useState(null);
-  const [selectedSlotTime, setSelectedSlotTime] = useState("10:00 AM - 10:30 AM");
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem("customer_token_history", JSON.stringify(tokenHistory));
+    } else {
+      localStorage.removeItem("customer_token_history");
+    }
+  }, [tokenHistory, currentUser]);
 
-  // Real Live Shops State (zero demo data)
-  const [shops, setShops] = useState(() => {
-    try {
-      const saved = localStorage.getItem("ql_admin_shops_list") || localStorage.getItem("ql_shops");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.filter((s) => s && !String(s.name || "").toLowerCase().includes("demo"));
-        }
-      }
-    } catch {}
-    return [];
-  });
+  // Real Live Shops State (zero demo data, zero guessed coordinates)
+  const [shops, setShops] = useState(() => loadCachedCustomerShops());
   const [isShopsLoading, setIsShopsLoading] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    const fetchRealShops = async () => {
-      setIsShopsLoading(true);
+    try {
+      localStorage.removeItem("ql_shop_coords_cache");
+    } catch {
+      // Ignore storage errors
+    }
+
+    const loadShops = async (silent = false) => {
+      if (!silent) setIsShopsLoading(true);
       try {
-        const API_BASE = (
-          import.meta.env.VITE_API_URL ||
-          import.meta.env.VITE_BACKEND_URL ||
-          "https://queueless-backend-b2qh.onrender.com"
-        ).replace(/\/+$/, "");
-
-        let res = await fetch(`${API_BASE}/admin/shops/all`);
-        if (!res.ok) {
-          res = await fetch(`${API_BASE}/shop/all`);
-        }
-        if (res.ok) {
-          const data = await res.json();
-          const rawList = Array.isArray(data)
-            ? data
-            : Array.isArray(data?.shops)
-            ? data.shops
-            : Array.isArray(data?.data)
-            ? data.data
-            : [];
-
-          const cleanList = rawList
-            .filter((s) => s && !String(s.name || s.shop_name || "").toLowerCase().includes("demo"))
-            .map((s) => {
-              const isActive =
-                s.is_active !== undefined
-                  ? Boolean(s.is_active)
-                  : s.status === "Suspended" || s.status === "Inactive"
-                  ? false
-                  : true;
-              const isOpen =
-                s.is_open !== undefined
-                  ? Boolean(s.is_open)
-                  : s.status === "Closed"
-                  ? false
-                  : true;
-
-              const cat = s.category || "General";
-              const icon =
-                cat.toLowerCase().includes("health") || cat.toLowerCase().includes("clinic")
-                  ? "🏥"
-                  : cat.toLowerCase().includes("salon") || cat.toLowerCase().includes("spa")
-                  ? "✂️"
-                  : cat.toLowerCase().includes("dine") || cat.toLowerCase().includes("cafe")
-                  ? "☕"
-                  : cat.toLowerCase().includes("bank")
-                  ? "🏦"
-                  : cat.toLowerCase().includes("retail") || cat.toLowerCase().includes("market")
-                  ? "🛍️"
-                  : "🏪";
-
-              return {
-                id: s.shop_id || s.id,
-                name: s.shop_name || s.name || "Store Counter",
-                category: cat.toLowerCase(),
-                categoryLabel: cat,
-                location: s.address || s.location || "Store Location",
-                currentToken: s.current_token || "#0",
-                currentServing: s.current_serving || s.currentServing || "--",
-                estWait: s.average_wait_time ? `${s.average_wait_time} mins` : "--",
-                peopleInQueue: s.waiting_count ?? s.peopleInQueue ?? 0,
-                status: isOpen ? "open" : "closed",
-                statusLabel: isOpen ? "Queue Active" : "Closed",
-                icon,
-                counters: Array.isArray(s.counters) && s.counters.length > 0 ? s.counters : ["Main Counter #01"],
-                services: Array.isArray(s.services) && s.services.length > 0 ? s.services : ["General Service"],
-                rawShop: s,
-              };
-            });
-
-          if (isMounted && cleanList.length > 0) {
-            setShops(cleanList);
-            localStorage.setItem("ql_shops", JSON.stringify(cleanList));
-            setCalendarShopId((prev) => prev || cleanList[0].id);
-          }
+        const cleanList = await fetchCustomerShops();
+        if (isMounted && Array.isArray(cleanList) && cleanList.length > 0) {
+          setShops(cleanList);
+          safeCacheJson("ql_shops", cleanList);
         }
       } catch (err) {
-        console.warn("Could not load shops from backend API:", err);
+        if (!silent) console.warn("Could not load shops from backend API:", err);
       } finally {
-        if (isMounted) setIsShopsLoading(false);
+        if (isMounted && !silent) setIsShopsLoading(false);
       }
     };
 
-    fetchRealShops();
+    loadShops(false);
+    const syncShops = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      loadShops(true);
+    };
+    const timerId = setInterval(syncShops, 15000);
+    window.addEventListener("focus", syncShops);
+    document.addEventListener("visibilitychange", syncShops);
     return () => {
       isMounted = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncShops);
+      document.removeEventListener("visibilitychange", syncShops);
     };
   }, []);
 
   // Modals State
   const [bookModalOpen, setBookModalOpen] = useState(false);
   const [modalShop, setModalShop] = useState(null);
-  const [modalDate, setModalDate] = useState("");
-  const [modalSlot, setModalSlot] = useState("10:00 AM - 10:30 AM");
   const [modalService, setModalService] = useState("");
+  const [modalServiceId, setModalServiceId] = useState(null);
+  const [modalServicesList, setModalServicesList] = useState([]);
   const [modalCounter, setModalCounter] = useState("");
-  const [modalNotes, setModalNotes] = useState("");
+  const [modalQueueInfo, setModalQueueInfo] = useState(null);
+  const [isBookingSubmitting, setIsBookingSubmitting] = useState(false);
 
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelTargetToken, setCancelTargetToken] = useState(null);
+  const [isCancellingToken, setIsCancellingToken] = useState(false);
+  const [detailShop, setDetailShop] = useState(null);
+
+  const handleLogout = () => {
+    clearCustomerSession();
+    handleClearLocation();
+    setCurrentUser(null);
+    setProfileData({ ...EMPTY_CUSTOMER_PROFILE });
+    setActiveToken(null);
+    setTokenHistory([]);
+    setPasswordForm({ current: "", newPass: "", confirmPass: "" });
+    setSelectedLocation("Select Location");
+    setProfileDropdownOpen(false);
+    setProfileModalOpen(false);
+    setBookModalOpen(false);
+    setQrModalOpen(false);
+    setCancelModalOpen(false);
+    setCropModalOpen(false);
+    navigate("/");
+  };
+
+  // Redirect Admin / Owner to their own portals if they open a customer landing URL directly
+  useEffect(() => {
+    const token =
+      localStorage.getItem("token") ||
+      localStorage.getItem("ql_admin_token") ||
+      sessionStorage.getItem("token");
+    const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (token) {
+      try {
+        const u = userStr ? JSON.parse(userStr) : null;
+        if (checkIsAdmin({ user: u, role, token, email: u?.email })) {
+          navigate("/admin", { replace: true });
+          return;
+        }
+        if (checkIsOwner({ user: u, role, token, email: u?.email })) {
+          navigate("/owner", { replace: true });
+        }
+      } catch {
+        // Ignore malformed stored user
+      }
+    }
+  }, [navigate]);
 
   // Toast State
   const [toast, setToast] = useState({ message: "", type: "success", visible: false });
@@ -304,22 +306,49 @@ export function CustomerHome() {
   };
 
   useEffect(() => {
-    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
-    const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-    if (token && userStr) {
-      try {
-        const u = JSON.parse(userStr);
-        setCurrentUser(u);
+    let active = true;
+    if (!hasCustomerSession()) {
+      clearCustomerSession();
+      return () => {
+        active = false;
+      };
+    }
+
+    const syncFromDatabase = async () => {
+      const [profileRes, bookingsRes] = await Promise.all([
+        fetchCustomerProfileFromApi(),
+        fetchCustomerBookingsFromApi(),
+      ]);
+      if (!active) return;
+
+      if (profileRes.supported && profileRes.profile) {
         setProfileData((prev) => ({
           ...prev,
-          name: u.name || prev.name,
-          email: u.email || prev.email,
-          phone: u.phone || prev.phone,
-          location: u.location || prev.location,
-          avatar: localStorage.getItem("customerAvatar") || u.avatar || prev.avatar,
+          ...profileRes.profile,
         }));
-      } catch {}
-    }
+      }
+
+      if (bookingsRes.supported) {
+        setTokenHistory(bookingsRes.history);
+        setActiveToken(bookingsRes.activeToken);
+        localStorage.setItem("customer_token_history", JSON.stringify(bookingsRes.history));
+      }
+    };
+
+    syncFromDatabase();
+    const syncVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      syncFromDatabase();
+    };
+    const timerId = setInterval(syncVisible, 10000);
+    window.addEventListener("focus", syncVisible);
+    document.addEventListener("visibilitychange", syncVisible);
+    return () => {
+      active = false;
+      clearInterval(timerId);
+      window.removeEventListener("focus", syncVisible);
+      document.removeEventListener("visibilitychange", syncVisible);
+    };
   }, []);
 
   const handlePhotoSelect = (e) => {
@@ -338,48 +367,51 @@ export function CustomerHome() {
     e.target.value = "";
   };
 
-  const handleCropComplete = (croppedDataUrl) => {
+  const handleCropComplete = async (croppedDataUrl) => {
     setProfileData((prev) => ({ ...prev, avatar: croppedDataUrl }));
     localStorage.setItem("customerAvatar", croppedDataUrl);
-    try {
-      const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-      if (userStr) {
-        const u = JSON.parse(userStr);
-        u.avatar = croppedDataUrl;
-        localStorage.setItem("user", JSON.stringify(u));
-        setCurrentUser(u);
-      }
-    } catch {}
+    persistUpdatedCustomerUser({ avatar: croppedDataUrl, profile_image: croppedDataUrl });
     setCropModalOpen(false);
-    showToast("Profile photo updated successfully!", "success");
+    try {
+      await updateCustomerProfileInApi({ profile_image: croppedDataUrl });
+      showToast("Profile photo updated successfully!", "success");
+    } catch (err) {
+      showToast(err.message || "Saved locally, but could not sync photo to server.", "error");
+    }
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     try {
-      const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-      let u = {};
-      if (userStr) {
-        try { u = JSON.parse(userStr); } catch {}
-      }
-      const updatedUser = {
-        ...u,
-        name: profileData.name,
-        email: profileData.email,
+      await updateCustomerProfileInApi({
+        fullname: profileData.name,
         phone: profileData.phone,
-        location: profileData.location,
-        avatar: profileData.avatar,
-      };
-      localStorage.setItem("user", JSON.stringify(updatedUser));
-      setCurrentUser(updatedUser);
-    } catch {}
-    showToast("Profile details saved successfully!", "success");
+        address: profileData.location,
+        profile_image: profileData.avatar,
+      });
+      setCurrentUser((prev) =>
+        prev
+          ? {
+            ...prev,
+            fullname: profileData.name,
+            name: profileData.name,
+            phone: profileData.phone,
+            address: profileData.location,
+            location: profileData.location,
+            avatar: profileData.avatar,
+          }
+          : prev
+      );
+      showToast("Profile details saved to your account!", "success");
+    } catch (err) {
+      showToast(err.message || "Failed to update profile details.", "error");
+    }
   };
 
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (!passwordForm.newPass || !passwordForm.confirmPass) {
-      showToast("Please enter new password and confirmation.", "error");
+    if (!passwordForm.current || !passwordForm.newPass || !passwordForm.confirmPass) {
+      showToast("Please fill current password, new password, and confirmation.", "error");
       return;
     }
     if (passwordForm.newPass.length < 6) {
@@ -390,24 +422,56 @@ export function CustomerHome() {
       showToast("New passwords do not match.", "error");
       return;
     }
-    setPasswordForm({ current: "", newPass: "", confirmPass: "" });
-    showToast("Password changed successfully!", "success");
+    try {
+      await changeCustomerPasswordInApi({
+        email: customerEmail,
+        oldpassword: passwordForm.current,
+        newpassword: passwordForm.newPass,
+      });
+      setPasswordForm({ current: "", newPass: "", confirmPass: "" });
+      showToast("Password changed successfully!", "success");
+    } catch (err) {
+      showToast(err.message || "Could not change password.", "error");
+    }
   };
 
-  // Locations dynamically derived from real shops
+  const getShopCity = (s) => {
+    const direct = String(s?.city || s?.rawShop?.city || "").trim();
+    if (direct && direct !== "N/A") return direct;
+    const parts = String(s?.location || "")
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) return parts[parts.length - 2];
+    return parts[0] || "";
+  };
+
+  // City names dynamically derived from real shops (unique, clean city-only list)
+  const uniqueCitiesMap = new Map();
+  shops.forEach((s) => {
+    const city = getShopCity(s);
+    if (city && !uniqueCitiesMap.has(city.toLowerCase())) {
+      uniqueCitiesMap.set(city.toLowerCase(), city);
+    }
+  });
   const locationsList = [
     "All Locations",
-    ...Array.from(new Set(shops.map((s) => s.location).filter(Boolean))),
+    ...Array.from(uniqueCitiesMap.values()).sort((a, b) => a.localeCompare(b)),
   ];
 
-  // Categories dynamically derived from real shops
+  // Categories dynamically derived from real shops (case-insensitive unique keys)
+  const uniqueCategoriesMap = new Map();
+  shops.forEach((s) => {
+    const rawCat = String(s?.categoryLabel || s?.category || "").trim();
+    if (rawCat && !uniqueCategoriesMap.has(rawCat.toLowerCase())) {
+      uniqueCategoriesMap.set(rawCat.toLowerCase(), rawCat);
+    }
+  });
   const categories = [
     { id: "all", label: "All Categories" },
-    ...Array.from(
-      new Set(shops.map((s) => s.categoryLabel || s.category).filter(Boolean))
-    ).map((cat) => ({
-      id: cat.toLowerCase(),
-      label: cat,
+    ...Array.from(uniqueCategoriesMap.entries()).map(([id, label]) => ({
+      id,
+      label,
     })),
   ];
 
@@ -422,22 +486,27 @@ export function CustomerHome() {
     return () => document.removeEventListener("click", handleOutsideClick);
   }, []);
 
-  const handleSelectLocation = (loc) => {
-    setSelectedLocation(loc === "All Locations" ? "Select Location" : loc);
+  const handleSelectLocation = async (loc) => {
     setLocationDropdownOpen(false);
+    if (loc === "__CURRENT__") {
+      const detected = await handleDetectCurrentLocation();
+      if (detected) {
+        setSelectedLocation(detected.city ? `Near ${detected.city}` : "Near Me");
+        scrollToShops();
+      }
+      return;
+    }
+    if (loc === "__OPEN_MAP__") {
+      setShowShopsMap(true);
+      return;
+    }
+    setSelectedLocation(loc === "All Locations" ? "Select Location" : loc);
   };
 
   const scrollToSearch = () => {
     if (searchInputRef.current) {
       searchInputRef.current.focus();
       searchInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  };
-
-  const scrollToCalendar = () => {
-    setActiveTab("calendar");
-    if (calendarSectionRef.current) {
-      calendarSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
 
@@ -455,192 +524,118 @@ export function CustomerHome() {
     }
   };
 
-  // Calendar Calculation Logic
-  const calendarYear = calendarMonthDate.getFullYear();
-  const calendarMonth = calendarMonthDate.getMonth();
-
-  const monthNames = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-  ];
-
-  const handlePrevMonth = () => {
-    setCalendarMonthDate(new Date(calendarYear, calendarMonth - 1, 1));
-  };
-
-  const handleNextMonth = () => {
-    setCalendarMonthDate(new Date(calendarYear, calendarMonth + 1, 1));
-  };
-
-  const handleGoToday = () => {
-    const today = new Date();
-    setCalendarMonthDate(new Date(today.getFullYear(), today.getMonth(), 1));
-    setSelectedCalendarDate(today.toISOString().split("T")[0]);
-  };
-
-  const firstDayOfWeek = new Date(calendarYear, calendarMonth, 1).getDay();
-  const totalDaysInCurrentMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
-  const prevMonthTotalDays = new Date(calendarYear, calendarMonth, 0).getDate();
-
-  const selectedCalendarShop =
-    shops.find((s) => s.id === Number(calendarShopId)) || shops[0] || null;
-
-  const getDayAvailability = (dayNum, isCurrentMonth) => {
-    if (!isCurrentMonth) return { status: "closed", label: "Closed", slotsCount: 0 };
-    if (!selectedCalendarShop) return { status: "closed", label: "No Shop Selected", slotsCount: 0 };
-
-    const dateObj = new Date(calendarYear, calendarMonth, dayNum);
-    const dayOfWeek = dateObj.getDay();
-
-    if (dayOfWeek === 0) {
-      return { status: "closed", label: "Sunday Closed", slotsCount: 0 };
+  const openBookModalForShop = (shop) => {
+    if (!currentUser) {
+      showToast("Please log in first to book a token.", "info");
+      navigate("/login");
+      return;
     }
-
-    if (selectedCalendarShop.status === "closed") {
-      return { status: "closed", label: "Closed", slotsCount: 0 };
-    }
-
-    return { status: "available", label: "Slots Open", slotsCount: 8 };
-  };
-
-  const calendarCells = [];
-  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
-    calendarCells.push({
-      dayNum: prevMonthTotalDays - i,
-      isCurrentMonth: false,
-      dateStr: "",
-      availability: { status: "closed", label: "Closed", slotsCount: 0 },
-    });
-  }
-
-  const todayStr = new Date().toISOString().split("T")[0];
-  for (let d = 1; d <= totalDaysInCurrentMonth; d++) {
-    const mm = String(calendarMonth + 1).padStart(2, "0");
-    const dd = String(d).padStart(2, "0");
-    const dateStr = `${calendarYear}-${mm}-${dd}`;
-    const availability = getDayAvailability(d, true);
-
-    calendarCells.push({
-      dayNum: d,
-      isCurrentMonth: true,
-      dateStr,
-      isToday: dateStr === todayStr,
-      isSelected: dateStr === selectedCalendarDate,
-      availability,
-    });
-  }
-
-  const remainingPad = (7 - (calendarCells.length % 7)) % 7;
-  for (let n = 1; n <= remainingPad; n++) {
-    calendarCells.push({
-      dayNum: n,
-      isCurrentMonth: false,
-      dateStr: "",
-      availability: { status: "closed", label: "Closed", slotsCount: 0 },
-    });
-  }
-
-  const getSelectedDateDisplay = () => {
-    if (!selectedCalendarDate) return "Today";
-    const [y, m, d] = selectedCalendarDate.split("-").map(Number);
-    const dateObj = new Date(y, m - 1, d);
-    return dateObj.toLocaleDateString("en-US", {
-      weekday: "long",
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  };
-
-  const availableTimeSlots = [
-    { time: "09:30 AM - 10:00 AM", available: true, count: 5 },
-    { time: "10:30 AM - 11:00 AM", available: true, count: 4 },
-    { time: "11:30 AM - 12:00 PM", available: true, count: 2 },
-    { time: "01:30 PM - 02:00 PM", available: true, count: 6 },
-    { time: "02:30 PM - 03:00 PM", available: true, count: 5 },
-    { time: "03:30 PM - 04:00 PM", available: true, count: 3 },
-    { time: "05:00 PM - 05:30 PM", available: true, count: 4 },
-    { time: "06:30 PM - 07:00 PM", available: true, count: 2 },
-  ];
-
-  const openBookModalForShop = (shop, date = null, slot = null) => {
-    const target = shop || selectedCalendarShop || shops[0];
+    const target = shop || shops[0];
     if (!target) {
       showToast("No shop available to book.", "error");
       return;
     }
     setModalShop(target);
-    setModalDate(date || selectedCalendarDate || todayStr);
-    setModalSlot(slot || selectedSlotTime);
     setModalService(target.services?.[0] || "General Service");
+    setModalServiceId(target.serviceId ?? null);
+    setModalServicesList([]);
     setModalCounter(target.counters?.[0] || "Counter #01");
-    setModalNotes("");
+    setModalQueueInfo({
+      waitingCount: Number(target.waitingCount ?? 0),
+      currentServing: target.currentToken || "--",
+      estWaitMins: Number(String(target.avgWaitTime || "").replace(/\D+/g, "")) || null,
+    });
     setBookModalOpen(true);
   };
 
-  const handleBookFromCalendar = () => {
-    if (!selectedCalendarShop) {
-      showToast("Please select a registered shop first.", "error");
-      return;
-    }
-    openBookModalForShop(selectedCalendarShop, selectedCalendarDate, selectedSlotTime);
-  };
+  useEffect(() => {
+    if (!bookModalOpen || !modalShop?.id) return;
+    let active = true;
+    fetchShopServiceDetails(modalShop.id, { fresh: true }).then((detail) => {
+      if (!active || !detail) return;
+      if (detail.queue) {
+        setModalQueueInfo(detail.queue);
+      }
+      if (Array.isArray(detail.services) && detail.services.length > 0) {
+        setModalServicesList(detail.services);
+        setModalService(detail.services[0].name);
+        setModalServiceId(detail.services[0].id);
+      } else if (detail.serviceId !== null) {
+        setModalServiceId(detail.serviceId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bookModalOpen, modalShop?.id]);
 
-  const handleConfirmBookingSubmit = (e) => {
+  const handleConfirmBookingSubmit = async (e) => {
     e.preventDefault();
-    const targetShop = modalShop || selectedCalendarShop || shops[0];
+    const targetShop = modalShop || shops[0];
     if (!targetShop) {
       showToast("Cannot book token without an active shop.", "error");
       return;
     }
-    const shopPrefix = targetShop.name ? targetShop.name.charAt(0).toUpperCase() : "Q";
-    const newTokenNum = `#${shopPrefix}-${Math.floor(10 + Math.random() * 89)}`;
 
-    const newActiveToken = {
-      id: `TKN-${Math.floor(1000 + Math.random() * 9000)}`,
-      tokenNumber: newTokenNum,
-      shopId: targetShop.id,
-      shopName: targetShop.name,
-      category: targetShop.categoryLabel || targetShop.category || "General",
-      service: modalService || targetShop.services?.[0] || "General Service",
-      counter: modalCounter || targetShop.counters?.[0] || "Counter #01",
-      location: targetShop.location || "Store Location",
-      currentServing: targetShop.currentServing || "--",
-      peopleAhead: targetShop.peopleInQueue || 0,
-      estWaitMins: parseInt(targetShop.estWait) || 5,
-      progressPct: 15,
-      date: modalDate,
-      timeSlot: modalSlot,
-    };
+    setIsBookingSubmitting(true);
+    try {
+      const result = await bookCustomerTokenInApi({
+        shop: targetShop,
+        serviceId: modalServiceId,
+        service: modalService || targetShop.services?.[0] || "General Service",
+      });
 
-    setActiveToken(newActiveToken);
-    setTokenHistory((prev) => [
-      {
-        id: newActiveToken.id,
-        tokenNumber: newActiveToken.tokenNumber,
-        shopName: newActiveToken.shopName,
-        service: newActiveToken.service,
-        date: `Today, ${newActiveToken.timeSlot}`,
-        timeSlot: newActiveToken.timeSlot,
-        status: "ACTIVE",
-      },
-      ...prev,
-    ]);
-    setBookModalOpen(false);
-    showToast(`Token ${newTokenNum} booked successfully! Live tracking is active.`);
-  };
+      if (!result.supported) {
+        setBookModalOpen(false);
+        showToast("Online booking API is not enabled on the server for this shop yet.", "info");
+        return;
+      }
 
-  const handleCancelActiveToken = () => {
-    if (activeToken) {
-      setTokenHistory((prev) =>
-        prev.map((t) => (t.id === activeToken.id ? { ...t, status: "CANCELLED" } : t))
+      if (result.token) {
+        const aheadFallback = Number(modalQueueInfo?.waitingCount ?? targetShop.waitingCount ?? 0);
+        const booked = {
+          ...result.token,
+          shopAddress: targetShop.location || result.token.shopAddress,
+          counter: modalCounter || result.token.counter,
+          peopleAhead:
+            result.token.peopleAhead && result.token.peopleAhead > 0
+              ? result.token.peopleAhead
+              : aheadFallback,
+          currentServing:
+            result.token.currentServing && result.token.currentServing !== "--"
+              ? result.token.currentServing
+              : modalQueueInfo?.currentServing || targetShop.currentToken || "--",
+          estWaitMins:
+            result.token.estWaitMins ?? modalQueueInfo?.estWaitMins ?? null,
+        };
+        setActiveToken(booked);
+        setTokenHistory((prev) => [booked, ...prev]);
+        setQrModalOpen(true);
+      }
+
+      setBookModalOpen(false);
+      showToast(
+        `Token ${result.token?.tokenNumber || ""} booked successfully!`,
+        "success"
       );
+
+      // Refresh full bookings list from DB if GET /users/tokens is ready
+      const refreshed = await fetchCustomerBookingsFromApi();
+      if (refreshed.supported) {
+        setTokenHistory(refreshed.history);
+        if (refreshed.activeToken) {
+          setActiveToken(refreshed.activeToken);
+        }
+        localStorage.setItem("customer_token_history", JSON.stringify(refreshed.history));
+      }
+    } catch (err) {
+      showToast(err.message || "Could not book token.", "error");
+    } finally {
+      setIsBookingSubmitting(false);
     }
-    setActiveToken(null);
-    setCancelModalOpen(false);
-    showToast("Active token was cancelled.", "info");
   };
 
+<<<<<<< Updated upstream
   const filteredShops = shops.filter((shop) => {
     const matchesCat = activeCategory === "all" || shop.category === activeCategory;
     const matchesSearch =
@@ -658,13 +653,125 @@ export function CustomerHome() {
   const rawName =
     currentUser?.fullname ||
     currentUser?.name ||
+=======
+  const openCancelModalFor = (targetTok = activeToken) => {
+    if (!targetTok) return;
+    setCancelTargetToken(targetTok);
+    setCancelModalOpen(true);
+  };
+
+  const handleCancelActiveToken = async () => {
+    const targetToken = cancelTargetToken || activeToken;
+    if (!targetToken || isCancellingToken) return;
+
+    setIsCancellingToken(true);
+    try {
+      await cancelCustomerTokenInApi(targetToken.id);
+    } catch (err) {
+      setIsCancellingToken(false);
+      showToast(err.message || "Could not cancel token.", "error");
+      return;
+    }
+
+    const updatedHistory = (tokenHistory || []).map((t) =>
+      String(t.id) === String(targetToken.id)
+        ? { ...t, status: "CANCELLED", estWait: "Cancelled" }
+        : t
+    );
+    setTokenHistory(updatedHistory);
+
+    if (activeToken && String(activeToken.id) === String(targetToken.id)) {
+      const nextActive = updatedHistory.find((t) => isActiveTokenStatus(t?.status)) || null;
+      setActiveToken(nextActive);
+    }
+
+    setCancelModalOpen(false);
+    setCancelTargetToken(null);
+    setIsCancellingToken(false);
+    showToast(`Token ${targetToken.tokenNumber || ""} cancelled.`, "info");
+
+    try {
+      const refreshed = await fetchCustomerBookingsFromApi();
+      if (refreshed.supported) {
+        setTokenHistory(refreshed.history);
+        setActiveToken(refreshed.activeToken || null);
+      }
+    } catch {
+      // Keep local optimistic update if refresh fails
+    }
+  };
+
+  useEffect(() => {
+    const cleanPin = String(searchKeyword || "").trim();
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return undefined;
+    }
+    let active = true;
+    fetchActiveShopsByPincode(cleanPin).then((res) => {
+      if (active && Array.isArray(res)) {
+        setPincodeShopsResult({ pincode: cleanPin, shops: res });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [searchKeyword]);
+
+  const trimmedKeyword = (searchKeyword || "").trim();
+  const baseShopsForFilter =
+    /^\d{6}$/.test(trimmedKeyword) && pincodeShopsResult?.pincode === trimmedKeyword
+      ? pincodeShopsResult.shops
+      : shops || [];
+
+  const filteredShops = sortShopsByDistance(
+    baseShopsForFilter.filter((shop) => {
+      if (!shop) return false;
+      const sName = String(shop.name || "").toLowerCase();
+      const sCat = String(shop.category || "").toLowerCase();
+      const sCatLabel = String(shop.categoryLabel || shop.category || "").toLowerCase();
+      const sLoc = String(shop.location || shop.address || "").toLowerCase();
+      const sPin = String(shop.pincode || "").toLowerCase();
+      const q = trimmedKeyword.toLowerCase();
+
+      const matchesCat = activeCategory === "all" || sCat === activeCategory;
+      const matchesSearch =
+        q === "" ||
+        sName.includes(q) ||
+        sCatLabel.includes(q) ||
+        sLoc.includes(q) ||
+        sPin.includes(q);
+
+      const locFilter = String(selectedLocation || "").split(",")[0].toLowerCase().trim();
+      const sCity = getShopCity(shop).toLowerCase();
+      const matchesLoc =
+        selectedLocation === "Select Location" ||
+        selectedLocation === "All Locations" ||
+        selectedLocation === "Near Me" ||
+        selectedLocation.startsWith("Near ") ||
+        sCity === locFilter ||
+        sLoc.includes(locFilter);
+
+      return matchesCat && matchesSearch && matchesLoc;
+    })
+  );
+
+  const rawName = currentUser
+    ? currentUser.fullname ||
+    currentUser.full_name ||
+    currentUser.name ||
+>>>>>>> Stashed changes
     profileData.fullname ||
     profileData.name ||
+<<<<<<< Updated upstream
     (currentUser?.email ? currentUser.email.split("@")[0] : "Customer");
+=======
+    (currentUser.email ? currentUser.email.split("@")[0] : "") ||
+    "Customer"
+    : "Customer";
+>>>>>>> Stashed changes
 
-  const customerFullName = formatName(rawName);
-  const customerEmail =
-    currentUser?.email || profileData.email || "";
+  const customerFullName = currentUser ? formatName(rawName) : "Customer";
+  const customerEmail = currentUser ? currentUser.email || profileData.email || "" : "";
   const customerInitial = (customerFullName || "Customer").charAt(0).toUpperCase();
 
   return (
@@ -713,15 +820,6 @@ export function CustomerHome() {
                   }}
                 >
                   Home
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={`ql-nav-link ${activeTab === "calendar" ? "active" : ""}`}
-                  onClick={scrollToCalendar}
-                >
-                  📅 Availability Calendar
                 </button>
               </li>
               <li>
@@ -1011,15 +1109,6 @@ export function CustomerHome() {
             <a
               className="ql-mobile-link"
               onClick={() => {
-                scrollToCalendar();
-                setMobileMenuOpen(false);
-              }}
-            >
-              📅 Availability Calendar
-            </a>
-            <a
-              className="ql-mobile-link"
-              onClick={() => {
                 scrollToHowItWorks();
                 setMobileMenuOpen(false);
               }}
@@ -1048,7 +1137,7 @@ export function CustomerHome() {
                     setMobileMenuOpen(false);
                   }}
                 >
-                  Logout ({currentUser.name})
+                  Logout ({customerFullName})
                 </button>
               ) : (
                 <>
@@ -1098,7 +1187,7 @@ export function CustomerHome() {
               <button
                 type="button"
                 className="ql-hero-btn-primary"
-                onClick={scrollToCalendar}
+                onClick={() => (shops.length > 0 ? openBookModalForShop(shops[0]) : scrollToShops())}
               >
                 <span>Book Token</span>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -1154,21 +1243,52 @@ export function CustomerHome() {
               <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
               <circle cx="12" cy="10" r="3" />
             </svg>
-            <span className="ql-search-location-text">{selectedLocation}</span>
+            <span className="ql-search-location-text">
+              {selectedLocation === "Select Location" && userLocation
+                ? userLocation.city
+                  ? `Near ${userLocation.city}`
+                  : "Near Me"
+                : selectedLocation}
+            </span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 12 15 18 9" />
             </svg>
 
             {locationDropdownOpen && (
               <ul className="ql-search-location-dropdown">
+                <li
+                  key="__CURRENT__"
+                  className={`ql-search-location-option ${selectedLocation.startsWith("Near ") ? "selected" : ""}`}
+                  style={{ fontWeight: 700, color: "#1665d8", borderBottom: "1px solid #f1f5f9" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelectLocation("__CURRENT__");
+                  }}
+                >
+                  {isLocating ? (
+                    <span key="locating">Detecting location...</span>
+                  ) : (
+                    <span key="idle">📍 Use Current Location</span>
+                  )}
+                </li>
+                <li
+                  key="__OPEN_MAP__"
+                  className="ql-search-location-option"
+                  style={{ fontWeight: 600, color: "#0f172a", borderBottom: "1px solid #e2e8f0" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelectLocation("__OPEN_MAP__");
+                  }}
+                >
+                  🗺️ Pick Location on Map
+                </li>
                 {locationsList.map((loc) => (
                   <li
                     key={loc}
-                    className={`ql-search-location-option ${
-                      selectedLocation === loc || (selectedLocation === "Select Location" && loc === "All Locations")
-                        ? "selected"
-                        : ""
-                    }`}
+                    className={`ql-search-location-option ${selectedLocation === loc || (selectedLocation === "Select Location" && loc === "All Locations")
+                      ? "selected"
+                      : ""
+                      }`}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleSelectLocation(loc);
@@ -1227,8 +1347,8 @@ export function CustomerHome() {
         </div>
       </div>
 
-      {/* ── 4. ACTIVE TOKEN LIVE TURN TRACKER (IF TOKEN IS ACTIVE) ──── */}
-      {activeToken && (
+      {/* ── 4. ACTIVE TOKEN LIVE TURN TRACKER (IF AUTHENTICATED & ACTIVE) ──── */}
+      {currentUser && activeToken && (
         <div className="ql-active-token-wrapper">
           <div className="ql-live-banner">
             <div className="ql-live-banner-content">
@@ -1257,7 +1377,9 @@ export function CustomerHome() {
                   </div>
                   <div className="ql-live-metric-box">
                     <div className="ql-live-metric-label">Est. Wait</div>
-                    <div className="ql-live-metric-val">~{activeToken.estWaitMins}m</div>
+                    <div className="ql-live-metric-val">
+                      {activeToken.estWaitMins ? `~${activeToken.estWaitMins}m` : "--"}
+                    </div>
                   </div>
                 </div>
 
@@ -1286,7 +1408,7 @@ export function CustomerHome() {
                 <button
                   type="button"
                   className="ql-btn-cancel-token"
-                  onClick={() => setCancelModalOpen(true)}
+                  onClick={() => openCancelModalFor(activeToken)}
                 >
                   Cancel Token
                 </button>
@@ -1296,6 +1418,7 @@ export function CustomerHome() {
         </div>
       )}
 
+<<<<<<< Updated upstream
       {/* ── 5. QUEUE & SLOT AVAILABILITY CALENDAR SECTION ────────────── */}
       <section className="ql-calendar-section" ref={calendarSectionRef} id="calendar-section">
         <div className="ql-calendar-card">
@@ -1502,6 +1625,8 @@ export function CustomerHome() {
         </div>
       </section>
 
+=======
+>>>>>>> Stashed changes
       {/* ── 6. HOW IT WORKS SECTION ───────────────────────────────────── */}
       <section className="ql-how-section" ref={howItWorksRef}>
         <div className="ql-how-container">
@@ -1601,13 +1726,160 @@ export function CustomerHome() {
             ))}
           </div>
 
+          {/* Subtle Location & Map Action Row */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              flexWrap: "wrap",
+              marginBottom: "22px",
+            }}
+          >
+            {userLocation && (
+              <span className="cst-loc-chip">
+                <span>📍 {userLocation.city || userLocation.label}</span>
+                <button
+                  type="button"
+                  className="cst-loc-chip-clear"
+                  onClick={() => {
+                    handleClearLocation();
+                    if (selectedLocation === "Near Me" || selectedLocation.startsWith("Near ")) {
+                      setSelectedLocation("Select Location");
+                    }
+                  }}
+                  title="Clear location"
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+            <button
+              type="button"
+              className="cst-map-btn"
+              style={{ height: "34px", fontSize: "12.5px", borderRadius: "999px" }}
+              onClick={() => {
+                handleDetectCurrentLocation().then((detected) => {
+                  if (detected) {
+                    setSelectedLocation(detected.city ? `Near ${detected.city}` : "Near Me");
+                  }
+                });
+              }}
+              disabled={isLocating}
+            >
+              {isLocating ? (
+                <span key="locating">Detecting...</span>
+              ) : (
+                <span key="idle">📍 Use Current Location</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="cst-map-btn"
+              style={{ height: "34px", fontSize: "12.5px", borderRadius: "999px" }}
+              onClick={() => setShowShopsMap(true)}
+            >
+              🗺️ View Shops on Map
+            </button>
+          </div>
+
+          {locationError && (
+            <div
+              className="cst-loc-error"
+              style={{
+                maxWidth: "560px",
+                margin: "0 auto 18px",
+                textAlign: "center",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "10px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span>{locationError}</span>
+              <button
+                type="button"
+                onClick={() => setLocationModalOpen(true)}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #fca5a5",
+                  color: "#b91c1c",
+                  borderRadius: "999px",
+                  padding: "4px 12px",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Allow / Fix
+              </button>
+            </div>
+          )}
+
+          <LocationPermissionModal
+            isOpen={locationModalOpen}
+            permissionStatus={permissionStatus}
+            isLocating={isLocating}
+            errorMessage={locationError}
+            onAllow={() => {
+              handleDetectCurrentLocation().then((detected) => {
+                if (detected) {
+                  setSelectedLocation(detected.city ? `Near ${detected.city}` : "Near Me");
+                }
+              });
+            }}
+            onUseApproximate={() => {
+              handleUseApproximateLocation().then((detected) => {
+                if (detected) {
+                  setSelectedLocation(detected.city ? `Near ${detected.city}` : "Near Me");
+                }
+              });
+            }}
+            onOpenMap={() => {
+              dismissLocationModal();
+              setShowShopsMap(true);
+            }}
+            onClose={dismissLocationModal}
+          />
+
+          <CustomerShopsMap
+            isOpen={showShopsMap}
+            onClose={() => setShowShopsMap(false)}
+            shops={filteredShops}
+            userLocation={userLocation}
+            onDetectCurrentLocation={() =>
+              handleDetectCurrentLocation().then((detected) => {
+                if (detected) {
+                  setSelectedLocation(detected.city ? `Near ${detected.city}` : "Near Me");
+                }
+              })
+            }
+            onSetCustomLocation={(lat, lng) => {
+              handleSetCustomLocation(lat, lng);
+              setSelectedLocation("Near Me");
+            }}
+            onClearLocation={() => {
+              handleClearLocation();
+              if (selectedLocation === "Near Me" || selectedLocation.startsWith("Near ")) {
+                setSelectedLocation("Select Location");
+              }
+            }}
+            onBookShop={(shop) => openBookModalForShop(shop)}
+            isLocating={isLocating}
+            locationNotice={locationNotice}
+            locationError={locationError}
+          />
+
           {/* Shops Grid or Clean Empty State (Zero Demo Data) */}
           {isShopsLoading ? (
-            <div style={{ textAlign: "center", padding: "50px 20px", color: "#64748b", fontSize: "14px" }}>
-              Loading registered queues...
+            <div key="shops-loading" style={{ textAlign: "center", padding: "50px 20px", color: "#64748b", fontSize: "14px" }}>
+              <span>Loading registered queues...</span>
             </div>
           ) : filteredShops.length === 0 ? (
             <div
+              key="shops-empty"
               style={{
                 textAlign: "center",
                 padding: "50px 20px",
@@ -1621,71 +1893,96 @@ export function CustomerHome() {
               <h3 style={{ margin: "0 0 6px", fontSize: "17px", fontWeight: 800, color: "#0f172a" }}>
                 No Active Queues Found
               </h3>
-              <p style={{ margin: 0, fontSize: "13.5px", maxWidth: "460px", margin: "0 auto" }}>
+              <p style={{ fontSize: "13.5px", maxWidth: "460px", margin: "0 auto" }}>
                 There are no live registered shops available in this category or location right now. Real store queues will appear here once registered.
               </p>
             </div>
           ) : (
-            <div className="ql-shops-grid">
-              {filteredShops.map((shop) => (
-                <div key={shop.id} className="ql-shop-card">
-                  <div className="ql-shop-card-head">
-                    <div className="ql-shop-badge-and-name">
-                      <div className="ql-shop-avatar-icon">{shop.icon}</div>
-                      <div>
-                        <h3 className="ql-shop-name">{shop.name}</h3>
-                        <span className="ql-shop-category">{shop.categoryLabel}</span>
+            <div key="shops-grid" className="ql-shops-grid">
+              {filteredShops.map((shop, idx) => {
+                const distKm = getShopDistanceKm(userLocation, shop);
+                const distLabel = formatDistanceLabel(distKm);
+                return (
+                  <div
+                    key={shop.id ?? `shop-${idx}`}
+                    className="ql-shop-card"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setDetailShop(shop)}
+                  >
+                    <div className="ql-shop-card-head">
+                      <div className="ql-shop-badge-and-name">
+                        <ShopAvatar shop={shop} className="ql-shop-avatar-icon" />
+                        <div>
+                          <h3 className="ql-shop-name">{shop.name}</h3>
+                          <span className="ql-shop-category">{shop.categoryLabel}</span>
+                        </div>
+                      </div>
+                      <span className={`ql-shop-status-badge ${shop.status}`}>
+                        <span>●</span> <span>{shop.statusLabel}</span>
+                      </span>
+                    </div>
+
+                    <div className="ql-shop-card-body">
+                      <div className="ql-shop-location">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                          <circle cx="12" cy="10" r="3" />
+                        </svg>
+                        <span>{shop.location}</span>
+                        {distLabel && (
+                          <span
+                            style={{
+                              marginLeft: "auto",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                              color: "#1665d8",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {distLabel}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="ql-shop-queue-metrics">
+                        <div className="ql-metric-box">
+                          <span className="ql-metric-label">Now Serving</span>
+                          <span className="ql-metric-value" style={{ color: "#1665d8" }}>
+                            {shop.currentServing}
+                          </span>
+                        </div>
+                        <div className="ql-metric-box">
+                          <span className="ql-metric-label">In Line</span>
+                          <span className="ql-metric-value">{shop.peopleInQueue}</span>
+                        </div>
+                        <div className="ql-metric-box">
+                          <span className="ql-metric-label">Est. Wait</span>
+                          <span className="ql-metric-value" style={{ color: "#059669" }}>
+                            {shop.estWait}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <span className={`ql-shop-status-badge ${shop.status}`}>
-                      ● {shop.statusLabel}
-                    </span>
-                  </div>
 
-                  <div className="ql-shop-card-body">
-                    <div className="ql-shop-location">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                        <circle cx="12" cy="10" r="3" />
-                      </svg>
-                      <span>{shop.location}</span>
-                    </div>
-
-                    <div className="ql-shop-queue-metrics">
-                      <div className="ql-metric-box">
-                        <span className="ql-metric-label">Now Serving</span>
-                        <span className="ql-metric-value" style={{ color: "#1665d8" }}>
-                          {shop.currentServing}
-                        </span>
-                      </div>
-                      <div className="ql-metric-box">
-                        <span className="ql-metric-label">In Line</span>
-                        <span className="ql-metric-value">{shop.peopleInQueue}</span>
-                      </div>
-                      <div className="ql-metric-box">
-                        <span className="ql-metric-label">Est. Wait</span>
-                        <span className="ql-metric-value" style={{ color: "#059669" }}>
-                          {shop.estWait}
-                        </span>
-                      </div>
+                    <div className="ql-shop-card-footer">
+                      <button
+                        type="button"
+                        className="ql-btn-book-token"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openBookModalForShop(shop);
+                        }}
+                      >
+                        <span>Book Token</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <line x1="5" y1="12" x2="19" y2="12" />
+                          <polyline points="12 5 19 12 12 19" />
+                        </svg>
+                      </button>
                     </div>
                   </div>
-
-                  <div className="ql-shop-card-footer">
-                    <button
-                      type="button"
-                      className="ql-btn-book-token"
-                      onClick={() => openBookModalForShop(shop)}
-                    >
-                      <span>Book Token</span>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                        <polyline points="12 5 19 12 12 19" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1706,7 +2003,6 @@ export function CustomerHome() {
 
             <div className="ql-footer-links">
               <span onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Home</span>
-              <span onClick={scrollToCalendar}>Availability Calendar</span>
               <span onClick={scrollToShops}>Find Shop</span>
               <span onClick={scrollToHowItWorks}>How It Works</span>
               <span onClick={() => alert("Privacy policy: your data is encrypted and secure.")}>Privacy</span>
@@ -1748,53 +2044,51 @@ export function CustomerHome() {
                       if (sh) {
                         setModalShop(sh);
                         setModalService(sh.services?.[0] || "General Service");
+                        setModalServiceId(sh.serviceId ?? null);
+                        setModalServicesList([]);
                         setModalCounter(sh.counters?.[0] || "Counter #01");
                       }
                     }}
                   >
-                    {shops.map((s) => (
-                      <option key={s.id} value={s.id}>
+                    {shops.map((s, idx) => (
+                      <option key={s.id ?? `shop-opt-${idx}`} value={s.id}>
                         {s.icon} {s.name} ({s.categoryLabel})
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div>
-                  <label className="ql-panel-section-title">Booking Date</label>
-                  <input
-                    type="date"
-                    className="ql-shop-select-box"
-                    value={modalDate}
-                    min={todayStr}
-                    onChange={(e) => setModalDate(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="ql-panel-section-title">Time Slot</label>
-                  <div className="ql-slots-grid">
-                    {availableTimeSlots.map((ts) => (
-                      <div
-                        key={ts.time}
-                        className={`ql-slot-chip ${modalSlot === ts.time ? "selected" : ""} ${
-                          !ts.available ? "disabled" : ""
-                        }`}
-                        onClick={() => {
-                          if (ts.available) setModalSlot(ts.time);
-                        }}
-                      >
-                        <span className="ql-slot-time">{ts.time}</span>
-                        <span
-                          className={`ql-slot-availability ${
-                            !ts.available ? "red" : ts.count <= 2 ? "amber" : "green"
-                          }`}
-                        >
-                          ● {ts.available ? `${ts.count} left` : "Full"}
-                        </span>
+                {/* Live Queue Snapshot (No Time Slots — Instant Live Token) */}
+                <div
+                  style={{
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    borderRadius: "10px",
+                    padding: "12px 14px",
+                  }}
+                >
+                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase", marginBottom: "8px" }}>
+                    Live Queue Status (Instant Token)
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", textAlign: "center" }}>
+                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
+                      <div style={{ fontSize: "11px", color: "#64748b" }}>Now Serving</div>
+                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#0f172a" }}>
+                        {modalQueueInfo?.currentServing || "--"}
                       </div>
-                    ))}
+                    </div>
+                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
+                      <div style={{ fontSize: "11px", color: "#64748b" }}>People Ahead</div>
+                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#2563eb" }}>
+                        {modalQueueInfo?.waitingCount ?? modalShop?.waitingCount ?? 0}
+                      </div>
+                    </div>
+                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
+                      <div style={{ fontSize: "11px", color: "#64748b" }}>Est. Wait</div>
+                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#059669" }}>
+                        {modalQueueInfo?.estWaitMins ? `~${modalQueueInfo.estWaitMins}m` : modalShop?.avgWaitTime || "--"}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1804,9 +2098,17 @@ export function CustomerHome() {
                     <select
                       className="ql-shop-select-box"
                       value={modalService}
-                      onChange={(e) => setModalService(e.target.value)}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setModalService(nextName);
+                        const found = modalServicesList.find((s) => s.name === nextName);
+                        setModalServiceId(found ? found.id : modalShop?.serviceId ?? null);
+                      }}
                     >
-                      {modalShop?.services?.map((srv) => (
+                      {(modalServicesList.length > 0
+                        ? modalServicesList.map((s) => s.name)
+                        : modalShop?.services || ["General Service"]
+                      ).map((srv) => (
                         <option key={srv} value={srv}>{srv}</option>
                       ))}
                     </select>
@@ -1834,8 +2136,8 @@ export function CustomerHome() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="ql-btn-modal-submit">
-                  Confirm &amp; Generate Token
+                <button type="submit" className="ql-btn-modal-submit" disabled={isBookingSubmitting}>
+                  {isBookingSubmitting ? "Generating Token..." : "Confirm & Generate Token"}
                 </button>
               </div>
             </form>
@@ -1864,33 +2166,7 @@ export function CustomerHome() {
                 <h4 className="ql-qr-shop-name">{activeToken.shopName}</h4>
 
                 <div className="ql-qr-box">
-                  <svg viewBox="0 0 100 100" width="100%" height="100%" fill="#0b192c">
-                    <rect x="5" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="9" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="13" y="13" width="10" height="10" fill="#1665d8" />
-
-                    <rect x="69" y="5" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="73" y="9" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="77" y="13" width="10" height="10" fill="#1665d8" />
-
-                    <rect x="5" y="69" width="26" height="26" fill="#1665d8" rx="4" />
-                    <rect x="9" y="73" width="18" height="18" fill="#ffffff" rx="2" />
-                    <rect x="13" y="77" width="10" height="10" fill="#1665d8" />
-
-                    <rect x="36" y="8" width="6" height="6" />
-                    <rect x="46" y="14" width="6" height="6" />
-                    <rect x="56" y="8" width="6" height="6" />
-                    <rect x="36" y="24" width="6" height="6" />
-                    <rect x="46" y="28" width="6" height="6" />
-                    <rect x="8" y="38" width="6" height="6" />
-                    <rect x="18" y="44" width="6" height="6" />
-                    <rect x="38" y="40" width="8" height="8" fill="#1665d8" />
-                    <rect x="52" y="42" width="6" height="6" />
-                    <rect x="76" y="44" width="6" height="6" />
-                    <rect x="38" y="56" width="6" height="6" />
-                    <rect x="48" y="62" width="6" height="6" />
-                    <rect x="72" y="68" width="8" height="8" />
-                  </svg>
+                  <TokenQrCode token={activeToken} customer={profileData} />
                 </div>
 
                 <div
@@ -1908,12 +2184,44 @@ export function CustomerHome() {
                   }}
                 >
                   <div>
-                    <span style={{ color: "#64748b" }}>Counter:</span>
-                    <div style={{ fontWeight: 700, color: "#0f172a" }}>{activeToken.counter}</div>
+                    <span style={{ color: "#64748b" }}>Your Token:</span>
+                    <div style={{ fontWeight: 800, color: "#1665d8" }}>
+                      {activeToken.tokenNumber}
+                    </div>
                   </div>
                   <div>
-                    <span style={{ color: "#64748b" }}>Turn in:</span>
-                    <div style={{ fontWeight: 700, color: "#059669" }}>~{activeToken.estWaitMins} mins</div>
+                    <span style={{ color: "#64748b" }}>Now Serving:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeToken.currentServing || "--"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>People Ahead:</span>
+                    <div style={{ fontWeight: 800, color: "#2563eb" }}>
+                      {activeToken.peopleAhead ?? 0} ahead
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Est. Wait:</span>
+                    <div style={{ fontWeight: 700, color: "#059669" }}>
+                      {activeToken.estWait && activeToken.estWait !== "--"
+                        ? activeToken.estWait
+                        : activeToken.estWaitMins
+                        ? `~${activeToken.estWaitMins} mins`
+                        : "--"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Service:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeToken.service || "General Service"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Status:</span>
+                    <div style={{ fontWeight: 700, color: "#1665d8" }}>
+                      {activeToken.status || "Waiting"}
+                    </div>
                   </div>
                 </div>
 
@@ -1944,14 +2252,17 @@ export function CustomerHome() {
       )}
 
       {/* Cancel Confirmation Modal */}
-      {cancelModalOpen && activeToken && (
-        <div className="ql-modal-backdrop" onClick={() => setCancelModalOpen(false)}>
+      {cancelModalOpen && (cancelTargetToken || activeToken) && (() => {
+        const targetTok = cancelTargetToken || activeToken;
+        return (
+        <div className="ql-modal-backdrop" onClick={() => !isCancellingToken && setCancelModalOpen(false)}>
           <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="ql-modal-header">
               <h3 className="ql-modal-title">Cancel Queue Token</h3>
               <button
                 type="button"
                 className="ql-modal-close-btn"
+                disabled={isCancellingToken}
                 onClick={() => setCancelModalOpen(false)}
               >
                 ✕
@@ -1960,8 +2271,8 @@ export function CustomerHome() {
 
             <div className="ql-modal-body">
               <p style={{ margin: "0 0 12px", fontSize: "14px", color: "#0f172a" }}>
-                Are you sure you want to cancel token <strong>{activeToken.tokenNumber}</strong> for{" "}
-                <strong>{activeToken.shopName}</strong>?
+                Are you sure you want to cancel token <strong>{targetTok.tokenNumber}</strong> for{" "}
+                <strong>{targetTok.shopName}</strong>?
               </p>
               <div
                 style={{
@@ -1981,6 +2292,7 @@ export function CustomerHome() {
               <button
                 type="button"
                 className="ql-btn-modal-cancel"
+                disabled={isCancellingToken}
                 onClick={() => setCancelModalOpen(false)}
               >
                 Keep Token
@@ -1989,14 +2301,16 @@ export function CustomerHome() {
                 type="button"
                 className="ql-btn-modal-submit"
                 style={{ background: "#ef4444" }}
+                disabled={isCancellingToken}
                 onClick={handleCancelActiveToken}
               >
-                Yes, Cancel Token
+                {isCancellingToken ? "Cancelling..." : "Yes, Cancel Token"}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ── CUSTOMER PROFILE & ACCOUNT SETTINGS MODAL ────────────────── */}
       {profileModalOpen && (
@@ -2013,7 +2327,7 @@ export function CustomerHome() {
                       className="ql-profile-avatar-img"
                     />
                   ) : (
-                    <span>{profileData.name.charAt(0).toUpperCase()}</span>
+                    <span>{String(profileData.name || customerFullName || "C").charAt(0).toUpperCase()}</span>
                   )}
                   <button
                     type="button"
@@ -2029,7 +2343,7 @@ export function CustomerHome() {
                   <p className="ql-profile-email">{profileData.email}</p>
                   <div className="ql-profile-meta-row">
                     <span className="ql-profile-verified-badge">
-                      ● {currentUser ? "Verified Customer" : "Guest Customer"}
+                      <span>●</span> <span>{currentUser ? "Verified Customer" : "Guest Customer"}</span>
                     </span>
                     <span className="ql-profile-member-date">
                       Member since {profileData.memberSince}
@@ -2062,7 +2376,7 @@ export function CustomerHome() {
                 className={`ql-profile-tab-button ${profileActiveTab === "tokens" ? "active" : ""}`}
                 onClick={() => setProfileActiveTab("tokens")}
               >
-                <span>🎟️ My Bookings ({tokenHistory.length + (activeToken ? 1 : 0)})</span>
+                <span>🎟️ My Bookings ({(Array.isArray(tokenHistory) ? tokenHistory.length : 0) + (activeToken ? 1 : 0)})</span>
               </button>
               <button
                 type="button"
@@ -2198,7 +2512,7 @@ export function CustomerHome() {
                           ● Live Active Token
                         </span>
                         <span style={{ fontSize: "13px", fontWeight: 700, color: "#1665d8" }}>
-                          Est. Wait: ~{activeToken.estWaitMins} mins
+                          Est. Wait: {activeToken.estWaitMins ? `~${activeToken.estWaitMins} mins` : "--"}
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
@@ -2232,7 +2546,7 @@ export function CustomerHome() {
                           style={{ borderColor: "#cbd5e1", color: "#dc2626", padding: "8px 16px", fontSize: "13px" }}
                           onClick={() => {
                             setProfileModalOpen(false);
-                            setCancelModalOpen(true);
+                            openCancelModalFor(activeToken);
                           }}
                         >
                           Cancel
@@ -2260,7 +2574,10 @@ export function CustomerHome() {
                   </h4>
 
                   {tokenHistory && tokenHistory.length > 0 ? (
-                    tokenHistory.map((item) => (
+                    tokenHistory.map((item) => {
+                      const itemActive = isActiveTokenStatus(item.status);
+                      const itemCancellable = itemActive && String(item.status || "").toUpperCase() !== "SERVING";
+                      return (
                       <div key={item.id} className="ql-profile-booking-card">
                         <div className="ql-profile-booking-left">
                           <div className="ql-profile-token-pill">{item.tokenNumber}</div>
@@ -2273,20 +2590,34 @@ export function CustomerHome() {
                         </div>
                         <div className="ql-profile-booking-right">
                           <span
-                            className={`ql-booking-status-badge ${
-                              item.status === "COMPLETED"
-                                ? "completed"
-                                : item.status === "ACTIVE"
+                            className={`ql-booking-status-badge ${item.status === "COMPLETED"
+                              ? "completed"
+                              : itemActive
                                 ? "active"
                                 : "cancelled"
-                            }`}
+                              }`}
                           >
                             ● {item.status}
                           </span>
-                          <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
+                          {itemCancellable ? (
+                            <button
+                              type="button"
+                              className="ql-btn-cancel-token"
+                              style={{ borderColor: "#fecaca", color: "#dc2626", padding: "4px 10px", fontSize: "11.5px" }}
+                              onClick={() => {
+                                setProfileModalOpen(false);
+                                openCancelModalFor(item);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
+                          )}
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   ) : (
                     <div
                       style={{
@@ -2320,7 +2651,7 @@ export function CustomerHome() {
                     <input
                       type="checkbox"
                       checked={profileData.smsAlerts}
-                      onChange={() => {}}
+                      onChange={() => { }}
                       style={{ width: "18px", height: "18px", cursor: "pointer" }}
                     />
                   </div>
@@ -2338,7 +2669,7 @@ export function CustomerHome() {
                     <input
                       type="checkbox"
                       checked={profileData.whatsappUpdates}
-                      onChange={() => {}}
+                      onChange={() => { }}
                       style={{ width: "18px", height: "18px", cursor: "pointer" }}
                     />
                   </div>
@@ -2356,7 +2687,7 @@ export function CustomerHome() {
                     <input
                       type="checkbox"
                       checked={profileData.soundAlerts}
-                      onChange={() => {}}
+                      onChange={() => { }}
                       style={{ width: "18px", height: "18px", cursor: "pointer" }}
                     />
                   </div>
@@ -2471,6 +2802,14 @@ export function CustomerHome() {
           userName={profileData.name}
         />
       )}
+
+      <ShopDetailsModal
+        isOpen={Boolean(detailShop)}
+        shop={detailShop}
+        userLocation={userLocation}
+        onClose={() => setDetailShop(null)}
+        onBookToken={(shop) => openBookModalForShop(shop)}
+      />
 
       {/* Toast Notification */}
       {toast.visible && (

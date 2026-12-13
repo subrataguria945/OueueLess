@@ -1,14 +1,15 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { useCustomer } from "../CustomerContext";
+import { isActiveTokenStatus } from "../customerApi";
 
 export function CustomerTokensPage() {
-  const { tokensHistory, activeToken, openQrModal, openCancelModal, openBookModal, shops } = useCustomer();
+  const { tokensHistory, openQrModal, openCancelModal, openBookModal, shops } = useCustomer();
 
   const [activeTab, setActiveTab] = useState("all");
 
   const filteredTokens = tokensHistory.filter((t) => {
     if (activeTab === "all") return true;
-    if (activeTab === "active") return t.status === "WAITING" || t.status === "SERVING";
+    if (activeTab === "active") return isActiveTokenStatus(t.status);
     if (activeTab === "completed") return t.status === "COMPLETED";
     if (activeTab === "cancelled") return t.status === "CANCELLED";
     return true;
@@ -39,7 +40,7 @@ export function CustomerTokensPage() {
           className={`cst-cat-chip ${activeTab === "active" ? "active" : ""}`}
           onClick={() => setActiveTab("active")}
         >
-          Active / In Queue ({tokensHistory.filter((t) => t.status === "WAITING").length})
+          Active / In Queue ({tokensHistory.filter((t) => isActiveTokenStatus(t.status)).length})
         </button>
         <button
           type="button"
@@ -73,8 +74,15 @@ export function CustomerTokensPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredTokens.map((tkn) => {
-                const isActive = tkn.status === "WAITING";
+              {filteredTokens.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", padding: "40px 16px", color: "var(--cst-text-muted)" }}>
+                    No queue tokens found.
+                  </td>
+                </tr>
+              ) : filteredTokens.map((tkn) => {
+                const isActive = isActiveTokenStatus(tkn.status);
+                const isCancellable = isActive && String(tkn.status || "").toUpperCase() !== "SERVING";
                 const isCompleted = tkn.status === "COMPLETED";
 
                 return (
@@ -96,9 +104,14 @@ export function CustomerTokensPage() {
                     </td>
                     <td>{tkn.date}</td>
                     <td>
-                      <span style={{ fontSize: "13px", fontWeight: 600, color: isActive ? "var(--cst-green-text)" : "var(--cst-text-muted)" }}>
-                        {tkn.estWait}
-                      </span>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: isActive ? "var(--cst-primary)" : "var(--cst-text-muted)" }}>
+                        {isActive ? `${tkn.peopleAhead ?? 0} ahead` : tkn.estWait}
+                      </div>
+                      {isActive && (
+                        <div style={{ fontSize: "11.5px", color: "var(--cst-text-muted)" }}>
+                          Now Serving: {tkn.currentServing || "--"} • {tkn.estWait}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span
@@ -127,7 +140,7 @@ export function CustomerTokensPage() {
                         >
                           📱 Pass
                         </button>
-                        {isActive && (
+                        {isCancellable && (
                           <button
                             type="button"
                             style={{
@@ -140,7 +153,7 @@ export function CustomerTokensPage() {
                               color: "var(--cst-red-text)",
                               cursor: "pointer",
                             }}
-                            onClick={openCancelModal}
+                            onClick={() => openCancelModal(tkn)}
                           >
                             Cancel
                           </button>
@@ -160,7 +173,7 @@ export function CustomerTokensPage() {
                             }}
                             onClick={() => {
                               const s = shops.find((sh) => sh.id === tkn.shopId) || shops[0];
-                              openBookModal(s);
+                              if (s) openBookModal(s);
                             }}
                           >
                             Rebook

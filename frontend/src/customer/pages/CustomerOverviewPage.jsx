@@ -2,6 +2,7 @@ import React from "react";
 import { useNavigate } from "react-router";
 import { useCustomer } from "../CustomerContext";
 import { CustomerAvailabilityCalendar } from "../components/CustomerAvailabilityCalendar";
+import { ShopAvatar } from "../../ShopAvatar";
 
 export function CustomerOverviewPage() {
   const navigate = useNavigate();
@@ -17,12 +18,15 @@ export function CustomerOverviewPage() {
     favoriteShopIds,
   } = useCustomer();
 
+  const completedCount = tokensHistory.filter((t) => t.status === "COMPLETED").length;
+  const firstName = customerProfile.name ? customerProfile.name.split(" ")[0] : "Customer";
+
   return (
     <div className="cst-content-body">
       {/* ── 1. WELCOME HEADER ────────────────────────────────────────── */}
       <div style={{ marginBottom: "24px" }}>
         <h1 style={{ fontSize: "26px", fontWeight: 800, margin: "0 0 6px", letterSpacing: "-0.5px" }}>
-          Welcome back, {customerProfile.name.split(" ")[0]}! 👋
+          Welcome back, {firstName}! 👋
         </h1>
         <p style={{ margin: 0, color: "var(--cst-text-muted)", fontSize: "14px" }}>
           Track your live queue position, check upcoming shop availability, and skip the wait effortlessly.
@@ -60,7 +64,9 @@ export function CustomerOverviewPage() {
                 </div>
                 <div className="cst-live-metric-box">
                   <div className="cst-live-metric-label">Est. Wait</div>
-                  <div className="cst-live-metric-val">~{activeToken.estWaitMins}m</div>
+                  <div className="cst-live-metric-val">
+                    {activeToken.estWaitMins ? `~${activeToken.estWaitMins}m` : "--"}
+                  </div>
                 </div>
               </div>
 
@@ -140,7 +146,7 @@ export function CustomerOverviewPage() {
           </div>
           <div className="cst-stat-info">
             <div className="cst-stat-label">Completed Tokens</div>
-            <div className="cst-stat-val">12</div>
+            <div className="cst-stat-val">{completedCount}</div>
           </div>
         </div>
 
@@ -153,7 +159,7 @@ export function CustomerOverviewPage() {
           </div>
           <div className="cst-stat-info">
             <div className="cst-stat-label">Time Saved</div>
-            <div className="cst-stat-val">~3.5 hrs</div>
+            <div className="cst-stat-val">{completedCount > 0 ? `~${completedCount * 15} mins` : "0 mins"}</div>
           </div>
         </div>
 
@@ -190,12 +196,26 @@ export function CustomerOverviewPage() {
           </span>
         </div>
 
+        {shops.length === 0 ? (
+          <div
+            style={{
+              textAlign: "center",
+              padding: "40px 20px",
+              background: "var(--cst-surface)",
+              borderRadius: "var(--cst-radius-xl)",
+              border: "1px dashed var(--cst-border)",
+              color: "var(--cst-text-muted)",
+            }}
+          >
+            No registered shops available right now.
+          </div>
+        ) : (
         <div className="cst-shops-grid">
           {shops.slice(0, 3).map((shop) => (
             <div key={shop.id} className="cst-shop-card">
               <div className="cst-shop-card-head">
                 <div className="cst-shop-badge-and-name">
-                  <div className="cst-shop-avatar-icon">{shop.icon}</div>
+                  <ShopAvatar shop={shop} className="cst-shop-avatar-icon" />
                   <div>
                     <h3 className="cst-shop-name">{shop.name}</h3>
                     <span className="cst-shop-category">{shop.categoryLabel}</span>
@@ -250,6 +270,7 @@ export function CustomerOverviewPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* ── 6. RECENT BOOKINGS TABLE ─────────────────────────────────── */}
@@ -277,7 +298,13 @@ export function CustomerOverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {tokensHistory.slice(0, 4).map((tkn) => (
+              {tokensHistory.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", padding: "32px 16px", color: "var(--cst-text-muted)" }}>
+                    No recent token activity yet.
+                  </td>
+                </tr>
+              ) : tokensHistory.slice(0, 4).map((tkn) => (
                 <tr key={tkn.id}>
                   <td>
                     <span className="cst-token-pill">{tkn.tokenNumber}</span>
