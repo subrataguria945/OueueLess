@@ -1270,3 +1270,44 @@ def update_shop_combo_indb(user_id: int, shop_id: int, combo_id: int, data: dict
             "error": "DATABASE_ERROR",
             "message": "Unable to update combo offer.",
         }
+
+
+def verify_shop_owner_indb(user_id: int, shop_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT o.ownerid
+                    FROM public.shops AS s
+                    JOIN public.owners AS o
+                      ON o.ownerid = s.ownerid
+                    JOIN public.users AS u
+                      ON u.userid = o.userid
+                    WHERE s.shopid = %s
+                      AND u.userid = %s
+                      AND u.roleid = 2
+                      AND u.status = TRUE
+                    LIMIT 1;
+                    """,
+                    (shop_id, user_id),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute("SELECT 1 FROM public.shops WHERE shopid = %s;", (shop_id,))
+                    if cur.fetchone() is None:
+                        return {
+                            "status": 404,
+                            "message": "Shop not found.",
+                        }
+                    return {
+                        "status": 403,
+                        "message": "An active owner account for this shop is required.",
+                    }
+                return {"status": 200, "owner_id": row[0]}
+    except psycopg.Error as e:
+        print("Verify Shop Owner DB Error:", e)
+        return {
+            "status": 500,
+            "message": "Database error while verifying shop ownership.",
+        }
