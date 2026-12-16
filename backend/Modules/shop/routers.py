@@ -482,6 +482,7 @@ def add_shop_service_route(
         service_name=data.service_name,
         estimated_time_min=data.estimated_time_min,
         price=data.price,
+        description=data.description,
     )
 
     if response.get("status") == 403:
@@ -521,6 +522,7 @@ def update_shop_service_route(
         estimated_time_min=data.estimated_time_min,
         price=data.price,
         is_active=data.is_active,
+        description=data.description,
     )
 
     if response.get("status") == 403:

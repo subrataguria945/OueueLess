@@ -112,6 +112,7 @@ def add_shop_service(
     service_name: str,
     estimated_time_min: int,
     price: float,
+    description: str | None = None,
 ):
     return add_shop_service_indb(
         user_id,
@@ -119,6 +120,7 @@ def add_shop_service(
         service_name,
         estimated_time_min,
         price,
+        description,
     )
 
 
@@ -130,6 +132,7 @@ def update_shop_service(
     estimated_time_min: int | None = None,
     price=None,
     is_active: bool | None = None,
+    description: str | None = None,
 ):
     return update_shop_service_indb(
         user_id,
@@ -139,6 +142,7 @@ def update_shop_service(
         estimated_time_min,
         price,
         is_active,
+        description,
     )
 
 
