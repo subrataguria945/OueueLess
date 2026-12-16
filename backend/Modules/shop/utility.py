@@ -227,9 +227,10 @@ def generate_cloudinary_signature(user_id: int, shop_id: int, folder_suffix: str
             "message": "Cloudinary credentials are not configured on the server.",
         }
 
+    owner_id = auth_check["owner_id"]
     timestamp = int(time.time())
     suffix = (folder_suffix or "combos").strip("/")
-    folder = f"queueless/shops/{shop_id}/{suffix}"
+    folder = f"queueless/owners/{owner_id}/shops/{shop_id}/{suffix}"
 
     params_to_sign = f"folder={folder}&timestamp={timestamp}{api_secret}"
     signature = hashlib.sha1(params_to_sign.encode("utf-8")).hexdigest()
