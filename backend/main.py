@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from Modules.authentication.routers import router as auth_router
-from Modules.user.routers import router as user_router,tokens_router
+from Modules.user.routers import router as user_router
 from Modules.owner.routers import router as owner_router
 from Modules.admin.routers import router as admin_router
 from Modules.shop.routers import router as shop_router
@@ -52,5 +52,3 @@ app.include_router(owner_router, prefix="/owners", tags=["Owner"])
 app.include_router(shop_router, prefix="/shops", tags=["Shop"])
 
 app.include_router(admin_router, prefix="/admin", tags=["Admin"])
-
-app.include_router(tokens_router, prefix="/users", tags=["Users"])
