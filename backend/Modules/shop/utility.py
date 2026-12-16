@@ -1,3 +1,6 @@
+import hashlib
+import os
+import time
 from .database import (
     create_shop_for_owner,
     update_shop_for_owner,
@@ -21,6 +24,7 @@ from .database import (
     add_shop_combo_indb,
     get_shop_combos_indb,
     update_shop_combo_indb,
+    verify_shop_owner_indb,
 )
 
 
@@ -206,3 +210,38 @@ def get_shop_combos(shop_id: int, include_inactive: bool = False):
 
 def update_shop_combo(user_id: int, shop_id: int, combo_id: int, data: dict):
     return update_shop_combo_indb(user_id, shop_id, combo_id, data)
+
+
+def generate_cloudinary_signature(user_id: int, shop_id: int, folder_suffix: str | None = "combos"):
+    auth_check = verify_shop_owner_indb(user_id, shop_id)
+    if auth_check.get("status") != 200:
+        return auth_check
+
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    api_key = os.getenv("CLOUDINARY_API_KEY")
+    api_secret = os.getenv("CLOUDINARY_API_SECRET")
+
+    if not cloud_name or not api_key or not api_secret:
+        return {
+            "status": 500,
+            "message": "Cloudinary credentials are not configured on the server.",
+        }
+
+    timestamp = int(time.time())
+    suffix = (folder_suffix or "combos").strip("/")
+    folder = f"queueless/shops/{shop_id}/{suffix}"
+
+    params_to_sign = f"folder={folder}&timestamp={timestamp}{api_secret}"
+    signature = hashlib.sha1(params_to_sign.encode("utf-8")).hexdigest()
+
+    return {
+        "status": 200,
+        "message": "Cloudinary upload signature generated.",
+        "data": {
+            "signature": signature,
+            "timestamp": timestamp,
+            "api_key": api_key,
+            "cloud_name": cloud_name,
+            "folder": folder,
+        },
+    }

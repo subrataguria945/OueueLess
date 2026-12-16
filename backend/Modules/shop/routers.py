@@ -16,6 +16,7 @@ from .models import (
     UpdateStaffRequest,
     CreateComboRequest,
     UpdateComboRequest,
+    CloudinarySignatureRequest,
 )
 from .utility import (
     create_shop,
@@ -40,6 +41,7 @@ from .utility import (
     add_shop_combo,
     get_shop_combos,
     update_shop_combo,
+    generate_cloudinary_signature,
 )
 
 router = APIRouter()
@@ -759,4 +761,36 @@ def update_shop_combo_route(
     return {
         "status": "success",
         "message": response["message"],
+    }
+
+
+@router.post("/{shop_id}/media/signature")
+def get_cloudinary_signature_route(
+    shop_id: int = Path(..., gt=0),
+    data: CloudinarySignatureRequest | None = Body(default=None),
+    user_id: int = Depends(require_active_user),
+):
+    suffix = data.folder_suffix if data else "combos"
+    response = generate_cloudinary_signature(
+        user_id=user_id,
+        shop_id=shop_id,
+        folder_suffix=suffix,
+    )
+
+    if response.get("status") in {403, 404}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to generate upload signature."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
     }

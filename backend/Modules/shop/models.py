@@ -275,3 +275,7 @@ class UpdateComboRequest(BaseModel):
                 raise ValueError("Duplicate service_id values are not allowed in the same combo.")
 
         return self
+
+
+class CloudinarySignatureRequest(BaseModel):
+    folder_suffix: str | None = Field(default="combos", max_length=60, pattern=r"^[a-zA-Z0-9_-]+$")
