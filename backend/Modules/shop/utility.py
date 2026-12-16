@@ -19,6 +19,8 @@ from .database import (
     update_shop_staff_indb,
     get_shop_services_indb,
     add_shop_combo_indb,
+    get_shop_combos_indb,
+    update_shop_combo_indb,
 )
 
 
@@ -195,3 +197,11 @@ def get_shop_services(shop_id: int, include_inactive: bool = False):
 
 def add_shop_combo(user_id: int, shop_id: int, data: dict):
     return add_shop_combo_indb(user_id, shop_id, data)
+
+
+def get_shop_combos(shop_id: int, include_inactive: bool = False):
+    return get_shop_combos_indb(shop_id, include_inactive)
+
+
+def update_shop_combo(user_id: int, shop_id: int, combo_id: int, data: dict):
+    return update_shop_combo_indb(user_id, shop_id, combo_id, data)

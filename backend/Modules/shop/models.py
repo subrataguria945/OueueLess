@@ -225,3 +225,46 @@ class CreateComboRequest(BaseModel):
             raise ValueError("Duplicate service_id values are not allowed in the same combo.")
 
         return self
+
+
+class UpdateComboRequest(BaseModel):
+    combo_name: str | None = Field(default=None, min_length=1, max_length=150)
+    description: str | None = None
+    combo_price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    services: list[ComboServiceItem] | None = Field(default=None, min_length=1)
+    media: list[ComboMediaItem] | None = None
+
+    @model_validator(mode="after")
+    def validate_update_combo(self):
+        if all(
+            value is None
+            for value in [
+                self.combo_name,
+                self.description,
+                self.combo_price,
+                self.is_active,
+                self.valid_from,
+                self.valid_until,
+                self.services,
+                self.media,
+            ]
+        ):
+            raise ValueError("At least one field is required to update.")
+
+        if self.combo_name is not None:
+            if not self.combo_name.strip():
+                raise ValueError("Combo name cannot be empty.")
+            self.combo_name = self.combo_name.strip()
+
+        if self.valid_from is not None and self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be later than valid_from.")
+
+        if self.services is not None:
+            service_ids = [item.service_id for item in self.services]
+            if len(service_ids) != len(set(service_ids)):
+                raise ValueError("Duplicate service_id values are not allowed in the same combo.")
+
+        return self
