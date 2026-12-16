@@ -91,13 +91,14 @@ def manage_shop_token(
 def issue_walkin_token(
     user_id: int,
     shop_id: int,
-    service_id: int,
+    service_id: int | None,
     guest_name: str,
     guest_phone: str | None = None,
     is_priority: bool = False,
+    combo_id: int | None = None,
 ):
     return issue_walkin_token_indb(
-        user_id, shop_id, service_id, guest_name, guest_phone, is_priority
+        user_id, shop_id, service_id, guest_name, guest_phone, is_priority, combo_id
     )
 
 

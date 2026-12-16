@@ -117,10 +117,17 @@ class ManageTokenRequest(BaseModel):
 
 
 class WalkinTokenRequest(BaseModel):
-    service_id: int = Field(..., gt=0)
+    service_id: int | None = Field(default=None, gt=0)
+    combo_id: int | None = Field(default=None, gt=0)
     guest_name: str = Field(..., min_length=2, max_length=100)
     guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
     is_priority: bool = False
+
+    @model_validator(mode="after")
+    def validate_service_or_combo(self):
+        if (self.service_id is None) == (self.combo_id is None):
+            raise ValueError("Provide either service_id or combo_id, not both.")
+        return self
 
 
 class CreateServiceRequest(BaseModel):

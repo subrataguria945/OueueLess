@@ -45,13 +45,13 @@ def update_user_indb(user_id, fullname, phone, profile_image, address):
         return {"status": 500, "error": "Error While Connecting DB"}
 
 
-def join_queue_indb(user_id, shop_id, service_id):
+def join_queue_indb(user_id, shop_id, service_id=None, combo_id=None):
     try:
         with get_connection() as con:
             with con.cursor() as cur:
                 cur.execute(
-                    "CALL public.sp_join_queue(%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
-                    (user_id, shop_id, service_id),
+                    "CALL public.sp_join_queue(%s,%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
+                    (user_id, shop_id, service_id, combo_id),
                 )
 
                 result = cur.fetchone()

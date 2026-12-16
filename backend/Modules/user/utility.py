@@ -35,11 +35,13 @@ def join_queue(input: dict):
     user_id = input.get("user_id")
     shop_id = input.get("shop_id")
     service_id = input.get("service_id")
+    combo_id = input.get("combo_id")
 
     response = join_queue_indb(
         user_id,
         shop_id,
-        service_id
+        service_id,
+        combo_id,
     )
 
     if response.get("status") == 200:
