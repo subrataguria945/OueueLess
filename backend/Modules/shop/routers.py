@@ -476,6 +476,7 @@ def add_shop_service_route(
     shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
+    payload = data.model_dump()
     response = add_shop_service(
         user_id=user_id,
         shop_id=shop_id,
@@ -483,6 +484,7 @@ def add_shop_service_route(
         estimated_time_min=data.estimated_time_min,
         price=data.price,
         description=data.description,
+        media=payload.get("media", []),
     )
 
     if response.get("status") == 403:
@@ -514,6 +516,7 @@ def update_shop_service_route(
     service_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
+    payload = data.model_dump()
     response = update_shop_service(
         user_id=user_id,
         shop_id=shop_id,
@@ -523,6 +526,7 @@ def update_shop_service_route(
         price=data.price,
         is_active=data.is_active,
         description=data.description,
+        media=payload.get("media"),
     )
 
     if response.get("status") == 403:
