@@ -1,7 +1,15 @@
-from .database import update_user_indb, join_queue_indb,get_user_tokens_indb,cancel_user_token_indb
+from .database import (
+    update_user_indb,
+    join_queue_indb,
+    fetch_active_shop_locations,
+    get_user_tokens_indb,
+    cancel_user_token_indb,
+    get_user_profile_indb,
+)
+
 
 # Process user profile update
-def update_user(input:dict):
+def update_user(input: dict):
     user_id = input.get("user_id")
     fullname = input.get("fullname")
     phone = input.get("phone")
@@ -18,6 +26,7 @@ def update_user(input:dict):
             "status": "failed",
             "message": response.get("error")
         }
+
 
 # Process customer join queue request
 def join_queue(input: dict):
@@ -47,6 +56,20 @@ def join_queue(input: dict):
         "status": "failed",
         "error": response.get("error"),
         "message": response.get("message")
+    }
+
+
+def get_active_shop_locations_service():
+    locations = fetch_active_shop_locations()
+
+    return {
+        "status": "success",
+        "message": (
+            "Active shop locations fetched successfully"
+            if locations
+            else "No active shop locations found"
+        ),
+        "data": locations
     }
 
 
@@ -105,6 +128,7 @@ def get_user_tokens(input: dict):
         },
     }
 
+
 def cancel_user_token(input: dict):
     response = cancel_user_token_indb(
         input["user_id"],
@@ -121,4 +145,14 @@ def cancel_user_token(input: dict):
         "status": "failed",
         "error": response.get("error"),
         "message": response.get("message"),
+    }
+
+
+def get_user_profile(user_id: int):
+    profile = get_user_profile_indb(user_id)
+    if profile is None:
+        return None
+    return {
+        "status": "success",
+        "data": profile,
     }

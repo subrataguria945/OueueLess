@@ -1,6 +1,7 @@
 from Library.Database.pool import get_connection
 from psycopg.types.json import Jsonb
 from psycopg import sql
+import psycopg
 
 #create shop for owner
 def create_shop_for_owner(user_id: int, data: dict):
@@ -29,7 +30,7 @@ def create_shop_for_owner(user_id: int, data: dict):
             cur.execute(
                 """
                 CALL public.sp_create_shop(
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     NULL, NULL, NULL
                 )
                 """,
@@ -48,6 +49,8 @@ def create_shop_for_owner(user_id: int, data: dict):
                     data.get("max_daily_tokens"),
                     data.get("is_queue_open"),
                     Jsonb(operating_hours) if operating_hours is not None else None,
+                    data.get("latitude"),
+                    data.get("longitude"),
                 ),
             )
 
@@ -90,7 +93,7 @@ def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
                 """
                 CALL public.sp_update_shop(
                     %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s,
                     NULL, NULL
                 )
                 """,
@@ -110,6 +113,8 @@ def update_shop_for_owner(user_id: int, shop_id: int, data: dict):
                     data.get("max_daily_tokens"),
                     data.get("is_queue_open"),
                     Jsonb(hours) if hours is not None else None,
+                    data.get("latitude"),
+                    data.get("longitude"),
                 ),
             )
 
@@ -214,6 +219,53 @@ def get_active_shops_by_pincode(pincode: str):
             }
 
 
+def get_shop_by_id_indb(shop_id):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "select public.get_shop_display_data(%s);",
+                    (shop_id,),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found"
+                    }
+
+                shop_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Shop details retrieved successfully",
+                    "data": shop_data
+                }
+
+    except psycopg.errors.NoDataFound as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 404,
+            "error": "NOT_FOUND",
+            "message": msg or "Shop not found or inactive"
+        }
+    except psycopg.errors.InvalidParameterValue as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg
+        }
+    except Exception as e:
+        print("Get Shop By ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e)
+        }
+
+
 def get_open_shops(location: str | None, search: str | None) -> list[dict]:
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -255,3 +307,342 @@ def get_open_shops(location: str | None, search: str | None) -> list[dict]:
             )
 
             return [dict(zip(columns, row)) for row in rows]
+
+def get_tokens_by_shop_id_indb(shop_id: int, user_id: int, from_date, to_date=None):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT o.ownerid
+                    FROM public.owners o
+                    JOIN public.users u ON u.userid = o.userid
+                    WHERE u.userid = %s
+                      AND u.roleid = 2
+                      AND u.status = TRUE
+                    """,
+                    (user_id,),
+                )
+                owner_row = cur.fetchone()
+                if owner_row is None or owner_row[0] is None:
+                    return {
+                        "status": 403,
+                        "error": "FORBIDDEN",
+                        "message": "An active owner account is required to view shop tokens.",
+                    }
+
+                owner_id = owner_row[0]
+
+                cur.execute(
+                    "SELECT public.get_shop_token_details(%s, %s, %s, %s);",
+                    (owner_id, shop_id, from_date, to_date),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found",
+                    }
+
+                tokens_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Tokens data retrieved successfully",
+                    "data": tokens_data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "Shop not found" in msg:
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Get Tokens By Shop ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+    
+
+def get_counters_by_shop_id_indb(shop_id: int, user_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.get_counters_by_shop_id(%s, %s);",
+                    (user_id, shop_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Shop not found",
+                    }
+
+                counters_data = result[0]
+
+                return {
+                    "status": 200,
+                    "message": "Counters data retrieved successfully",
+                    "data": counters_data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "Shop not found" in msg:
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Get Counters By Shop ID DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+
+
+def update_counter_assignment_indb(
+    user_id: int,
+    shop_id: int,
+    counter_id: int,
+    action: str,
+    staff_id: int | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.update_counter_assignment(%s, %s, %s, %s, %s);",
+                    (user_id, shop_id, counter_id, action, staff_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": "Counter not found",
+                    }
+
+                con.commit()
+                return {
+                    "status": 200,
+                    "message": "Counter updated successfully",
+                    "data": result[0],
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        if "already occupied" in msg.lower():
+            return {
+                "status": 409,
+                "error": "CONFLICT",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Update Counter Assignment DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+
+
+def call_next_token_indb(user_id: int, shop_id: int, counter_id: int | None = None):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.call_next_token(%s, %s, %s);",
+                    (user_id, shop_id, counter_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                data = result[0]
+                msg = (
+                    "Next token called successfully"
+                    if data.get("has_next")
+                    else "No waiting tokens in queue"
+                )
+                return {
+                    "status": 200,
+                    "message": msg,
+                    "data": data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Call Next Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+
+
+def manage_shop_token_indb(
+    user_id: int,
+    shop_id: int,
+    token_id: int,
+    action: str,
+    counter_id: int | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.manage_shop_token(%s, %s, %s, %s, %s);",
+                    (user_id, shop_id, token_id, action, counter_id),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                data = result[0]
+                msg = (
+                    "Token auto-skipped after 3 calls"
+                    if data.get("auto_skipped")
+                    else f"Token {action.lower()} action completed successfully"
+                )
+                return {
+                    "status": 200,
+                    "message": msg,
+                    "data": data,
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Manage Shop Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }
+
+
+def issue_walkin_token_indb(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    guest_name: str,
+    guest_phone: str | None = None,
+    is_priority: bool = False,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.issue_walkin_token(%s, %s, %s, %s, %s, %s);",
+                    (user_id, shop_id, service_id, guest_name, guest_phone, is_priority),
+                )
+                result = cur.fetchone()
+                if not result or result[0] is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database",
+                    }
+
+                con.commit()
+                return {
+                    "status": 200,
+                    "message": "Walk-in token issued successfully",
+                    "data": result[0],
+                }
+
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        if "already exists" in msg.lower():
+            return {
+                "status": 409,
+                "error": "CONFLICT",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except Exception as e:
+        print("Issue Walk-in Token DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": str(e),
+        }

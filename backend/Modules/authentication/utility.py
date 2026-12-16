@@ -1,5 +1,13 @@
 import hmac
-from .database import  user_exists_indb, validate_login_indb , insert_user_indb , change_password_indb , update_refresh_token_indb, check_google_account
+from .database import (
+    user_exists_indb,
+    validate_login_indb,
+    insert_user_indb,
+    change_password_indb,
+    update_refresh_token_indb,
+    clear_refresh_token_indb,
+    check_google_account,
+)
 from Library.Security.JWT import generate_access_token , generate_forget_password_token, generate_signup_token , decode_access_token , decode_forget_password_token , decode_refresh_token , generate_refresh_token
 import secrets
 import hashlib
@@ -18,21 +26,25 @@ def login_user(input : dict ):
         refresh_token = generate_refresh_token(response.get("data").get("user_id"),email)
         print(response.get("data").get("user_id"))
         update_refresh_token_indb(response.get("data").get("user_id"),refresh_token)
-        return {
+        data = response.get("data")
+        result = {
             "status" : "success",
-            "user_id": response.get("data").get("user_id"),
-            "user_role": response.get("data").get("user_role"),
-            "fullname": response.get("data").get("full_name"),
-            "email": response.get("data").get("email"),
-            "phone": response.get("data").get("phone"),
-            "profile_image": response.get("data").get("profile_image"),
-            "address": response.get("data").get("address"),
-            "joined_date": response.get("data").get("joined_date"),
+            "user_id": data.get("user_id"),
+            "user_role": data.get("user_role"),
+            "fullname": data.get("full_name"),
+            "email": data.get("email"),
+            "phone": data.get("phone"),
+            "profile_image": data.get("profile_image"),
+            "address": data.get("address"),
+            "joined_date": data.get("joined_date"),
             "message": response.get("message"),
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type" : "bearer"
         }
+        if data.get("staff_info") is not None:
+            result["staff_info"] = data.get("staff_info")
+        return result
     else:
         return {
             "status" : "Login Failed",
@@ -174,7 +186,7 @@ def check_and_send_forget_password_link(input : dict):
     else:
         return {
             "status": "success",
-            "message": "If an account exists with this email, a reset password link has been sen    t."
+            "message": "If an account exists with this email, a reset password link has been sent."
         }
     
 
@@ -223,5 +235,19 @@ def refresh_user_token(input: dict):
         "message": "Token refreshed successfully",
         "access_token": new_access_token,
         "token_type": "bearer"
+    }
+
+
+# Logout user by clearing stored refresh token in DB
+def logout_user(user_id: int):
+    response = clear_refresh_token_indb(user_id)
+    if response.get("status") == 200:
+        return {
+            "status": "success",
+            "message": response.get("message")
+        }
+    return {
+        "status": "failed",
+        "message": response.get("error", "Logout failed")
     }
 

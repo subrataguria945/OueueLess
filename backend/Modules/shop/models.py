@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -40,14 +41,14 @@ class CreateShopRequest(BaseModel):
     max_daily_tokens: int | None = Field(default=None, gt=0)
     is_queue_open: bool
     operating_hours: OperatingHours | None = None
-
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
 
 class UpdateShopRequest(BaseModel):
-    shop_id: int
-    shop_name: str
+    shop_name: str | None = None
     description: str | None = None
-    address: str
-    city: str
+    address: str | None = None
+    city: str | None = None
     state: str | None = None
     pincode: str | None = None
     phone: str | None = None
@@ -56,6 +57,8 @@ class UpdateShopRequest(BaseModel):
     max_daily_tokens: int | None = Field(default=None, gt=0)
     is_queue_open: bool | None = None
     operating_hours: OperatingHours | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 #Shop details model
 class ShopDetail(BaseModel):
@@ -73,10 +76,11 @@ class ShopDetail(BaseModel):
     max_daily_tokens: int | None = Field(default=None, gt=0)
     is_queue_open: bool | None = None
     operating_hours: OperatingHours | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
-class DeleteShopRequest(BaseModel):
-    shop_id: int
+
 
 
 class ActiveShop(BaseModel):
@@ -94,3 +98,24 @@ class ActiveShop(BaseModel):
     is_queue_open: bool
     max_daily_tokens: int | None = None
     operating_hours: dict | None = None
+
+
+class UpdateCounterRequest(BaseModel):
+    action: Literal["JOIN", "LEAVE", "ASSIGN", "OPEN", "CLOSE"]
+    staff_id: int | None = Field(default=None, gt=0)
+
+
+class CallNextTokenRequest(BaseModel):
+    counter_id: int | None = Field(default=None, gt=0)
+
+
+class ManageTokenRequest(BaseModel):
+    action: Literal["COMPLETE", "RECALL", "HOLD", "SKIP", "SERVE", "CANCEL"]
+    counter_id: int | None = Field(default=None, gt=0)
+
+
+class WalkinTokenRequest(BaseModel):
+    service_id: int = Field(..., gt=0)
+    guest_name: str = Field(..., min_length=2, max_length=100)
+    guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
+    is_priority: bool = False

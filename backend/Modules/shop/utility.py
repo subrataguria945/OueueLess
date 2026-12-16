@@ -1,4 +1,18 @@
-from .database import create_shop_for_owner, update_shop_for_owner, delete_shop_for_owner,get_active_shops_by_pincode,get_open_shops
+from .database import (
+    create_shop_for_owner,
+    update_shop_for_owner,
+    delete_shop_for_owner,
+    get_active_shops_by_pincode,
+    get_shop_by_id_indb,
+    get_open_shops,
+    get_tokens_by_shop_id_indb,
+    get_counters_by_shop_id_indb,
+    update_counter_assignment_indb,
+    call_next_token_indb,
+    manage_shop_token_indb,
+    issue_walkin_token_indb
+)
+
 
 # Utility functions for create shop operations for a specific owner
 def create_shop(user_id: int, data: dict):
@@ -16,5 +30,62 @@ def delete_shop(user_id: int, shop_id: int):
 def get_active_shops(pincode: str):
     return get_active_shops_by_pincode(pincode)
 
+
+# Retrieve shop details by shop_id
+def get_shop_by_id(shop_id: int):
+    return get_shop_by_id_indb(shop_id)
+
+
 def search_open_shops(location: str | None, search: str | None):
     return get_open_shops(location, search)
+
+def get_tokens_by_shop_id(shop_id: int, user_id: int, from_date: str | None, to_date: str | None):
+    return get_tokens_by_shop_id_indb(shop_id, user_id, from_date, to_date)
+
+def get_counters_by_shop_id(shop_id: int, user_id: int):
+    return get_counters_by_shop_id_indb(shop_id, user_id)
+
+
+def update_counter_assignment(
+    user_id: int,
+    shop_id: int,
+    counter_id: int,
+    action: str,
+    staff_id: int | None = None,
+):
+    return update_counter_assignment_indb(
+        user_id, shop_id, counter_id, action, staff_id
+    )
+
+
+def call_next_token(
+    user_id: int,
+    shop_id: int,
+    counter_id: int | None = None,
+):
+    return call_next_token_indb(user_id, shop_id, counter_id)
+
+
+def manage_shop_token(
+    user_id: int,
+    shop_id: int,
+    token_id: int,
+    action: str,
+    counter_id: int | None = None,
+):
+    return manage_shop_token_indb(
+        user_id, shop_id, token_id, action, counter_id
+    )
+
+
+def issue_walkin_token(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    guest_name: str,
+    guest_phone: str | None = None,
+    is_priority: bool = False,
+):
+    return issue_walkin_token_indb(
+        user_id, shop_id, service_id, guest_name, guest_phone, is_priority
+    )

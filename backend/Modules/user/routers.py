@@ -1,8 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query,Path
-from Library.Security.gatekeeper import require_active_user
-from .models import UpdateUserRequest, JoinQueueRequest
-from .utility import update_user as update_user_details, join_queue,get_user_tokens as fetch_user_tokens,cancel_user_token as cancel_token
 from datetime import date, datetime
+from fastapi import APIRouter, Depends, HTTPException, Query, Path
+from Library.Security.gatekeeper import require_active_user
+from .models import UpdateUserRequest, JoinQueueRequest, ShopLocationResponse
+from .utility import (
+    update_user as update_user_details,
+    join_queue,
+    get_active_shop_locations_service,
+    get_user_tokens as fetch_user_tokens,
+    cancel_user_token as cancel_token,
+    get_user_profile,
+)
 
 
 def parse_optional_date(value: str | None) -> date | None:
@@ -22,34 +29,50 @@ def parse_optional_datetime(value: str | None) -> datetime | None:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid cursor_issue_time") from exc
 
-
 router = APIRouter()
-tokens_router = APIRouter()
+
+
+# Get profile of currently logged-in user
+@router.get("/me")
+def get_me(user_id: int = Depends(require_active_user)):
+    response = get_user_profile(user_id)
+    if response is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return response
+
 
 # Update profile of currently logged-in user
-@router.put("/update")
+@router.patch("/me")
 def update_user(data: UpdateUserRequest, user_id: int = Depends(require_active_user)):
     payload = data.model_dump()
     payload["user_id"] = user_id
     response = update_user_details(payload)
     return response
 
-# Customer Join Queue
-@router.post("/queue/join")
+
+@router.post("/tokens")
 def customer_join_queue(
     data: JoinQueueRequest,
     user_id: int = Depends(require_active_user)
 ):
     payload = data.model_dump()
     payload["user_id"] = user_id
-
     response = join_queue(payload)
-
     return response
 
 
-# User Tokens Router
-@tokens_router.get("/tokens")
+@router.get("/locations", response_model=ShopLocationResponse)
+def get_active_shop_locations():
+    try:
+        return get_active_shop_locations_service()
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch shop locations"
+        )
+
+
+@router.get("/tokens")
 def get_user_tokens_route(
     status: str | None = Query(default=None),
     limit: int = Query(default=10, ge=1, le=100),
@@ -60,7 +83,7 @@ def get_user_tokens_route(
     cursor_token_id: int | None = Query(default=None),
     user_id: int = Depends(require_active_user),
 ):
-    response = fetch_user_tokens(
+    return fetch_user_tokens(
         {
             "user_id": user_id,
             "status": status,
@@ -73,10 +96,8 @@ def get_user_tokens_route(
         }
     )
 
-    return response
 
-#
-@tokens_router.delete("/tokens/{token_id}")
+@router.delete("/tokens/{token_id}")
 def cancel_user_token_route(
     token_id: int = Path(ge=1),
     user_id: int = Depends(require_active_user),
