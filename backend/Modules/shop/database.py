@@ -641,6 +641,7 @@ def add_shop_service_indb(
     service_name: str,
     estimated_time_min: int,
     price: float,
+    description: str | None = None,
 ):
     try:
         with get_connection() as con:
@@ -648,7 +649,7 @@ def add_shop_service_indb(
                 cur.execute(
                     """
                     CALL public.sp_add_shop_service(
-                        %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s,
                         NULL, NULL, NULL
                     );
                     """,
@@ -656,6 +657,7 @@ def add_shop_service_indb(
                         user_id,
                         shop_id,
                         service_name,
+                        description,
                         estimated_time_min,
                         price,
                     ),
@@ -682,6 +684,7 @@ def add_shop_service_indb(
                             "service_id": service_id,
                             "shop_id": shop_id,
                             "service_name": service_name,
+                            "description": description,
                             "estimated_time_min": estimated_time_min,
                             "price": price,
                         },
@@ -733,6 +736,7 @@ def update_shop_service_indb(
     estimated_time_min: int | None = None,
     price=None,
     is_active: bool | None = None,
+    description: str | None = None,
 ):
     try:
         with get_connection() as con:
@@ -740,7 +744,7 @@ def update_shop_service_indb(
                 cur.execute(
                     """
                     CALL public.sp_update_shop_service(
-                        %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s,
                         NULL, NULL
                     );
                     """,
@@ -749,6 +753,7 @@ def update_shop_service_indb(
                         shop_id,
                         service_id,
                         service_name,
+                        description,
                         estimated_time_min,
                         price,
                         is_active,

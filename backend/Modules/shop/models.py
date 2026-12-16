@@ -132,12 +132,14 @@ class WalkinTokenRequest(BaseModel):
 
 class CreateServiceRequest(BaseModel):
     service_name: str
+    description: str | None = None
     estimated_time_min: int = Field(default=15, gt=0)
     price: Decimal = Field(default=Decimal("0.00"), ge=0)
 
 
 class UpdateServiceRequest(BaseModel):
     service_name: str | None = None
+    description: str | None = None
     estimated_time_min: int | None = Field(default=None, gt=0)
     price: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
@@ -148,6 +150,7 @@ class UpdateServiceRequest(BaseModel):
             value is None
             for value in [
                 self.service_name,
+                self.description,
                 self.estimated_time_min,
                 self.price,
                 self.is_active,
