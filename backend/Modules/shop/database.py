@@ -1174,3 +1174,98 @@ def add_shop_combo_indb(user_id: int, shop_id: int, data: dict):
             "error": "DATABASE_ERROR",
             "message": "Unable to create combo offer.",
         }
+
+
+def get_shop_combos_indb(shop_id: int, include_inactive: bool = False):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.get_shop_combos(%s, %s);",
+                    (shop_id, include_inactive),
+                )
+                row = cur.fetchone()
+                return {
+                    "status": 200,
+                    "message": "Shop combos fetched successfully.",
+                    "data": row[0] if row and row[0] is not None else [],
+                }
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except psycopg.Error as e:
+        print("Get Shop Combos DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop combos.",
+        }
+
+
+def update_shop_combo_indb(user_id: int, shop_id: int, combo_id: int, data: dict):
+    services = data.get("services")
+    media = data.get("media")
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_combo(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        combo_id,
+                        data.get("combo_name"),
+                        data.get("description"),
+                        data.get("combo_price"),
+                        data.get("is_active"),
+                        data.get("valid_from"),
+                        data.get("valid_until"),
+                        Jsonb(services) if services is not None else None,
+                        Jsonb(media) if media is not None else None,
+                    ),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+                if status_code == 200:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "UPDATE_FAILED",
+                    "message": status_message,
+                }
+    except psycopg.Error as e:
+        print("Update Shop Combo DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update combo offer.",
+        }

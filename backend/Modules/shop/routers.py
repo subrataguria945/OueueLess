@@ -15,6 +15,7 @@ from .models import (
     AddStaffRequest,
     UpdateStaffRequest,
     CreateComboRequest,
+    UpdateComboRequest,
 )
 from .utility import (
     create_shop,
@@ -37,6 +38,8 @@ from .utility import (
     update_shop_staff,
     get_shop_services,
     add_shop_combo,
+    get_shop_combos,
+    update_shop_combo,
 )
 
 router = APIRouter()
@@ -700,4 +703,59 @@ def add_shop_combo_route(
         "status": "success",
         "message": response["message"],
         "data": response["data"],
+    }
+
+
+@router.get("/{shop_id}/combos")
+def get_shop_combos_route(
+    shop_id: int = Path(..., gt=0),
+    include_inactive: bool = Query(default=False),
+):
+    response = get_shop_combos(
+        shop_id=shop_id,
+        include_inactive=include_inactive,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop combos."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/combos/{combo_id}")
+def update_shop_combo_route(
+    data: UpdateComboRequest,
+    shop_id: int = Path(..., gt=0),
+    combo_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_shop_combo(
+        user_id=user_id,
+        shop_id=shop_id,
+        combo_id=combo_id,
+        data=data.model_dump(),
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to update combo offer."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
     }
