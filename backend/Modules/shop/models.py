@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
@@ -184,4 +185,43 @@ class UpdateStaffRequest(BaseModel):
             for value in [self.role_id, self.salary, self.is_active]
         ):
             raise ValueError("At least one field is required to update.")
+        return self
+
+
+class ComboServiceItem(BaseModel):
+    service_id: int = Field(..., gt=0)
+    quantity: int = Field(default=1, ge=1)
+
+
+class ComboMediaItem(BaseModel):
+    media_type: Literal["IMAGE", "VIDEO"]
+    media_url: str = Field(..., min_length=1)
+    thumbnail_url: str | None = None
+    public_id: str | None = None
+    display_order: int = Field(default=0, ge=0)
+
+
+class CreateComboRequest(BaseModel):
+    combo_name: str = Field(..., min_length=1, max_length=150)
+    description: str | None = None
+    combo_price: Decimal = Field(..., ge=0)
+    is_active: bool = True
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    services: list[ComboServiceItem] = Field(..., min_length=1)
+    media: list[ComboMediaItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_combo(self):
+        if not self.combo_name.strip():
+            raise ValueError("Combo name cannot be empty.")
+        self.combo_name = self.combo_name.strip()
+
+        if self.valid_from is not None and self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be later than valid_from.")
+
+        service_ids = [item.service_id for item in self.services]
+        if len(service_ids) != len(set(service_ids)):
+            raise ValueError("Duplicate service_id values are not allowed in the same combo.")
+
         return self

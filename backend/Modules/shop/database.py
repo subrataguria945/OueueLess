@@ -1105,3 +1105,72 @@ def get_shop_services_indb(shop_id: int, include_inactive: bool = False):
             "error": "DATABASE_ERROR",
             "message": "Unable to fetch shop services.",
         }
+
+
+def add_shop_combo_indb(user_id: int, shop_id: int, data: dict):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_combo(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        data.get("combo_name"),
+                        data.get("description"),
+                        data.get("combo_price"),
+                        data.get("is_active", True),
+                        data.get("valid_from"),
+                        data.get("valid_until"),
+                        Jsonb(data.get("services", [])),
+                        Jsonb(data.get("media", [])),
+                    ),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                combo_id, status_code, status_message = result
+                if status_code == 201:
+                    con.commit()
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "combo_id": combo_id,
+                            "shop_id": shop_id,
+                            "combo_name": data.get("combo_name"),
+                            "description": data.get("description"),
+                            "combo_price": data.get("combo_price"),
+                            "is_active": data.get("is_active", True),
+                            "valid_from": data.get("valid_from"),
+                            "valid_until": data.get("valid_until"),
+                            "services": data.get("services", []),
+                            "media": data.get("media", []),
+                        },
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "CREATE_FAILED",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Add Shop Combo DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to create combo offer.",
+        }

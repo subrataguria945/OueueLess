@@ -14,6 +14,7 @@ from .models import (
     CreateCounterRequest,
     AddStaffRequest,
     UpdateStaffRequest,
+    CreateComboRequest,
 )
 from .utility import (
     create_shop,
@@ -35,6 +36,7 @@ from .utility import (
     get_shop_staff,
     update_shop_staff,
     get_shop_services,
+    add_shop_combo,
 )
 
 router = APIRouter()
@@ -661,6 +663,37 @@ def get_shop_services_route(
         raise HTTPException(
             status_code=response.get("status", 500),
             detail=response.get("message", "Unable to fetch shop services."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.post("/{shop_id}/combos", status_code=status.HTTP_201_CREATED)
+def add_shop_combo_route(
+    data: CreateComboRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_combo(
+        user_id=user_id,
+        shop_id=shop_id,
+        data=data.model_dump(),
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to create combo offer."),
         )
 
     return {
