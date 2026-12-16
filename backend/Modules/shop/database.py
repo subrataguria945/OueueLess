@@ -578,17 +578,18 @@ def manage_shop_token_indb(
 def issue_walkin_token_indb(
     user_id: int,
     shop_id: int,
-    service_id: int,
+    service_id: int | None,
     guest_name: str,
     guest_phone: str | None = None,
     is_priority: bool = False,
+    combo_id: int | None = None,
 ):
     try:
         with get_connection() as con:
             with con.cursor() as cur:
                 cur.execute(
-                    "SELECT public.issue_walkin_token(%s, %s, %s, %s, %s, %s);",
-                    (user_id, shop_id, service_id, guest_name, guest_phone, is_priority),
+                    "SELECT public.issue_walkin_token(%s, %s, %s, %s, %s, %s, %s);",
+                    (user_id, shop_id, service_id, guest_name, guest_phone, is_priority, combo_id),
                 )
                 result = cur.fetchone()
                 if not result or result[0] is None:

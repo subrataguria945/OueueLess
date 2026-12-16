@@ -281,6 +281,7 @@ def issue_walkin_token_route(
         guest_name=data.guest_name,
         guest_phone=data.guest_phone,
         is_priority=data.is_priority,
+        combo_id=data.combo_id,
     )
 
     if response.get("status") == 404:
