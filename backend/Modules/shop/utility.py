@@ -113,6 +113,7 @@ def add_shop_service(
     estimated_time_min: int,
     price: float,
     description: str | None = None,
+    media: list[dict] | None = None,
 ):
     return add_shop_service_indb(
         user_id,
@@ -121,6 +122,7 @@ def add_shop_service(
         estimated_time_min,
         price,
         description,
+        media,
     )
 
 
@@ -133,6 +135,7 @@ def update_shop_service(
     price=None,
     is_active: bool | None = None,
     description: str | None = None,
+    media: list[dict] | None = None,
 ):
     return update_shop_service_indb(
         user_id,
@@ -143,6 +146,7 @@ def update_shop_service(
         price,
         is_active,
         description,
+        media,
     )
 
 

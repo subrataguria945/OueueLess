@@ -130,11 +130,20 @@ class WalkinTokenRequest(BaseModel):
         return self
 
 
+class ComboMediaItem(BaseModel):
+    media_type: Literal["IMAGE", "VIDEO"]
+    media_url: str = Field(..., min_length=1)
+    thumbnail_url: str | None = None
+    public_id: str | None = None
+    display_order: int = Field(default=0, ge=0)
+
+
 class CreateServiceRequest(BaseModel):
     service_name: str
     description: str | None = None
     estimated_time_min: int = Field(default=15, gt=0)
     price: Decimal = Field(default=Decimal("0.00"), ge=0)
+    media: list[ComboMediaItem] = Field(default_factory=list)
 
 
 class UpdateServiceRequest(BaseModel):
@@ -143,6 +152,7 @@ class UpdateServiceRequest(BaseModel):
     estimated_time_min: int | None = Field(default=None, gt=0)
     price: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
+    media: list[ComboMediaItem] | None = None
 
     @model_validator(mode="after")
     def validate_update_fields(self):
@@ -154,6 +164,7 @@ class UpdateServiceRequest(BaseModel):
                 self.estimated_time_min,
                 self.price,
                 self.is_active,
+                self.media,
             ]
         ):
             raise ValueError("At least one field is required to update.")
@@ -201,14 +212,6 @@ class UpdateStaffRequest(BaseModel):
 class ComboServiceItem(BaseModel):
     service_id: int = Field(..., gt=0)
     quantity: int = Field(default=1, ge=1)
-
-
-class ComboMediaItem(BaseModel):
-    media_type: Literal["IMAGE", "VIDEO"]
-    media_url: str = Field(..., min_length=1)
-    thumbnail_url: str | None = None
-    public_id: str | None = None
-    display_order: int = Field(default=0, ge=0)
 
 
 class CreateComboRequest(BaseModel):

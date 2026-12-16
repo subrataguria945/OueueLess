@@ -642,6 +642,7 @@ def add_shop_service_indb(
     estimated_time_min: int,
     price: float,
     description: str | None = None,
+    media: list[dict] | None = None,
 ):
     try:
         with get_connection() as con:
@@ -649,7 +650,7 @@ def add_shop_service_indb(
                 cur.execute(
                     """
                     CALL public.sp_add_shop_service(
-                        %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s,
                         NULL, NULL, NULL
                     );
                     """,
@@ -660,6 +661,7 @@ def add_shop_service_indb(
                         description,
                         estimated_time_min,
                         price,
+                        Jsonb(media or []),
                     ),
                 )
 
@@ -687,6 +689,7 @@ def add_shop_service_indb(
                             "description": description,
                             "estimated_time_min": estimated_time_min,
                             "price": price,
+                            "media": media or [],
                         },
                     }
 
@@ -737,6 +740,7 @@ def update_shop_service_indb(
     price=None,
     is_active: bool | None = None,
     description: str | None = None,
+    media: list[dict] | None = None,
 ):
     try:
         with get_connection() as con:
@@ -744,7 +748,7 @@ def update_shop_service_indb(
                 cur.execute(
                     """
                     CALL public.sp_update_shop_service(
-                        %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
                         NULL, NULL
                     );
                     """,
@@ -757,6 +761,7 @@ def update_shop_service_indb(
                         estimated_time_min,
                         price,
                         is_active,
+                        Jsonb(media) if media is not None else None,
                     ),
                 )
 
