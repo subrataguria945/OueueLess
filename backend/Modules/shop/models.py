@@ -80,9 +80,6 @@ class ShopDetail(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
-
-
-
 class ActiveShop(BaseModel):
     shop_id: int
     shop_name: str

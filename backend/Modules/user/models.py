@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-
+from datetime import date, time
+from pydantic import BaseModel, Field
 
 class UpdateUserRequest(BaseModel):
     fullname: str | None = None
@@ -9,9 +9,13 @@ class UpdateUserRequest(BaseModel):
 
 
 class JoinQueueRequest(BaseModel):
-    shop_id: int
-    service_id: int
-
+    shop_id: int = Field(..., gt=0)
+    service_id: int = Field(..., gt=0)
+    booking_mode_id: int = Field(default=1, ge=1, le=2)  # 1 = LIVE, 2 = SLOT
+    counter_id: int | None = Field(default=None, gt=0)
+    booking_date: date | None = None
+    slot_start_time: time | None = None
+    notes: str | None = None
 
 class ShopLocation(BaseModel):
     city: str

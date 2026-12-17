@@ -30,14 +30,15 @@ def update_user(input: dict):
 
 # Process customer join queue request
 def join_queue(input: dict):
-    user_id = input.get("user_id")
-    shop_id = input.get("shop_id")
-    service_id = input.get("service_id")
-
     response = join_queue_indb(
-        user_id,
-        shop_id,
-        service_id
+        user_id=input.get("user_id"),
+        shop_id=input.get("shop_id"),
+        service_id=input.get("service_id"),
+        booking_mode_id=input.get("booking_mode_id", 1),
+        counter_id=input.get("counter_id"),
+        booking_date=input.get("booking_date"),
+        slot_start_time=input.get("slot_start_time"),
+        notes=input.get("notes"),
     )
 
     if response.get("status") == 200:
@@ -47,17 +48,21 @@ def join_queue(input: dict):
             "data": {
                 "token_id": response.get("token_id"),
                 "token_number": response.get("token_number"),
+                "token_str": response.get("token_str"),
+                "counter_id": response.get("counter_id"),
+                "slot_start_time": response.get("slot_start_time"),
+                "slot_end_time": response.get("slot_end_time"),
                 "queue_position": response.get("queue_position"),
-                "estimated_wait_minutes": response.get("estimated_wait_minutes")
-            }
+                "estimated_wait_minutes": response.get("estimated_wait_minutes"),
+            },
         }
 
     return {
         "status": "failed",
+        "http_status": response.get("status", 400),
         "error": response.get("error"),
-        "message": response.get("message")
+        "message": response.get("message"),
     }
-
 
 def get_active_shop_locations_service():
     locations = fetch_active_shop_locations()

@@ -23,6 +23,7 @@ from .utility import (
     call_next_token,
     manage_shop_token,
     issue_walkin_token,
+    get_shop_slots
 )
 
 router = APIRouter()
@@ -448,3 +449,38 @@ def manage_shop_token_route(
         )
 
     return response
+
+# Get shop slots route
+@router.get("/{shop_id}/slots")
+def get_shop_slots_route(
+    shop_id: int = Path(..., gt=0),
+    service_id: int = Query(..., gt=0),
+    booking_date: date = Query(..., alias="date"),
+    counter_id: int | None = Query(default=None, gt=0),
+):
+    result = get_shop_slots(shop_id, service_id, booking_date, counter_id)
+    status_code = result["status_code"]
+    message = result["message"]
+
+    if status_code == 1:
+        return {
+            "status": "success",
+            "message": message,
+            "slots": result["slots"],
+        }
+
+    if status_code == 0:
+        if message == "Shop not found.":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=message,
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=message,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=message or "Unable to retrieve shop slots.",
+    )

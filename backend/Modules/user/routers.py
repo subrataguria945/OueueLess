@@ -50,7 +50,7 @@ def update_user(data: UpdateUserRequest, user_id: int = Depends(require_active_u
     return response
 
 
-@router.post("/tokens")
+@router.post("/tokens", status_code=201)
 def customer_join_queue(
     data: JoinQueueRequest,
     user_id: int = Depends(require_active_user)
@@ -58,8 +58,14 @@ def customer_join_queue(
     payload = data.model_dump()
     payload["user_id"] = user_id
     response = join_queue(payload)
-    return response
 
+    if response.get("status") == "failed":
+        raise HTTPException(
+            status_code=response.get("http_status", 400),
+            detail=response.get("message", "Unable to book token."),
+        )
+
+    return response
 
 @router.get("/locations", response_model=ShopLocationResponse)
 def get_active_shop_locations():

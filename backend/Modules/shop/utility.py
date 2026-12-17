@@ -10,7 +10,8 @@ from .database import (
     update_counter_assignment_indb,
     call_next_token_indb,
     manage_shop_token_indb,
-    issue_walkin_token_indb
+    issue_walkin_token_indb,
+    get_shop_slots_from_db
 )
 
 
@@ -89,3 +90,12 @@ def issue_walkin_token(
     return issue_walkin_token_indb(
         user_id, shop_id, service_id, guest_name, guest_phone, is_priority
     )
+
+# Utility function to get shop slots
+def get_shop_slots(
+    shop_id: int,
+    service_id: int,
+    booking_date,
+    counter_id: int | None = None,
+):
+    return get_shop_slots_from_db(shop_id, service_id, booking_date, counter_id)

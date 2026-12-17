@@ -646,3 +646,54 @@ def issue_walkin_token_indb(
             "error": "DATABASE_ERROR",
             "message": str(e),
         }
+
+
+# Utility function to get shop slots from the database
+def get_shop_slots_from_db(
+    shop_id: int,
+    service_id: int,
+    booking_date,
+    counter_id: int | None = None,
+):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CALL public.sp_get_shop_slots(
+                    %s, %s, %s, %s,
+                    NULL, NULL, NULL
+                )
+                """,
+                (shop_id, service_id, booking_date, counter_id),
+            )
+
+            result = cur.fetchone()
+            if result is None:
+                raise RuntimeError("sp_get_shop_slots returned no result")
+
+            cursor_name, status_code, status_message = result
+            slots = []
+
+            if status_code == 1:
+                cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(
+                        sql.Identifier(cursor_name)
+                    )
+                )
+                rows = cur.fetchall()
+                for row in rows:
+                    slots.append(
+                        {
+                            "slot_start_time": row[0].strftime("%H:%M") if row[0] else None,
+                            "slot_end_time": row[1].strftime("%H:%M") if row[1] else None,
+                            "slot_label": row[2],
+                            "available_counters_count": row[3],
+                            "is_available": row[4],
+                        }
+                    )
+
+            return {
+                "status_code": status_code,
+                "message": status_message,
+                "slots": slots,
+            }
