@@ -697,3 +697,710 @@ def get_shop_slots_from_db(
                 "message": status_message,
                 "slots": slots,
             }
+
+
+def add_shop_service_indb(
+    user_id: int,
+    shop_id: int,
+    service_name: str,
+    estimated_time_min: int,
+    price: float,
+    description: str | None = None,
+    media: list[dict] | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_service(
+                        %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        service_name,
+                        description,
+                        estimated_time_min,
+                        price,
+                        Jsonb(media or []),
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                service_id, status_code, status_message = result
+
+                if status_code == 1:
+                    con.commit()
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "service_id": service_id,
+                            "shop_id": shop_id,
+                            "service_name": service_name,
+                            "description": description,
+                            "estimated_time_min": estimated_time_min,
+                            "price": price,
+                            "media": media or [],
+                        },
+                    }
+
+                con.rollback()
+
+                if status_message == "An active owner account is required.":
+                    return {
+                        "status": 403,
+                        "error": "FORBIDDEN",
+                        "message": status_message,
+                    }
+
+                if status_message == "Shop does not exist or does not belong to this owner.":
+                    return {
+                        "status": 404,
+                        "error": "NOT_FOUND",
+                        "message": status_message,
+                    }
+
+                if status_message == "Service already exists in this shop.":
+                    return {
+                        "status": 409,
+                        "error": "CONFLICT",
+                        "message": status_message,
+                    }
+
+                return {
+                    "status": 400,
+                    "error": "BAD_REQUEST",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Add Shop Service DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to create service.",
+        }
+
+
+def update_shop_service_indb(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str | None = None,
+    estimated_time_min: int | None = None,
+    price=None,
+    is_active: bool | None = None,
+    description: str | None = None,
+    media: list[dict] | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_service(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        service_id,
+                        service_name,
+                        description,
+                        estimated_time_min,
+                        price,
+                        is_active,
+                        Jsonb(media) if media is not None else None,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+
+                if status_code == 200:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "UPDATE_FAILED",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Update Shop Service DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update service.",
+        }
+
+
+def add_shop_counter_indb(
+    user_id: int,
+    shop_id: int,
+    counter_name: str,
+    counter_status: str = "CLOSED",
+    current_staff_id: int | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_counter(
+                        %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        counter_name,
+                        counter_status,
+                        current_staff_id,
+                    ),
+                )
+
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                counter_id, status_code, status_message = result
+
+                if status_code == 201:
+                    con.commit()
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "counter_id": counter_id,
+                            "shop_id": shop_id,
+                            "counter_name": counter_name,
+                            "status": counter_status,
+                            "current_staff_id": current_staff_id,
+                        },
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "CREATE_FAILED",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Add Shop Counter DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to create counter.",
+        }
+
+
+def add_shop_staff_indb(
+    owner_user_id: int,
+    shop_id: int,
+    fullname: str,
+    email: str,
+    password: str,
+    phone: str | None,
+    address: str | None,
+    role_id: int,
+    salary,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_staff(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        owner_user_id,
+                        shop_id,
+                        fullname,
+                        email,
+                        password,
+                        phone,
+                        address,
+                        role_id,
+                        salary,
+                    ),
+                )
+
+                result = cur.fetchone()
+
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                staff_id, staff_user_id, status_code, status_message = result
+
+                if status_code == 1:
+                    con.commit()
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "staff_id": staff_id,
+                            "user_id": staff_user_id,
+                            "shop_id": shop_id,
+                            "fullname": fullname,
+                            "email": email,
+                            "phone": phone,
+                            "address": address,
+                            "role_id": role_id,
+                            "salary": salary,
+                        },
+                    }
+
+                con.rollback()
+
+                error_mapping = {
+                    "Active owner account required.": (403, "FORBIDDEN"),
+                    "Active shop not found or does not belong to this owner.": (404, "NOT_FOUND"),
+                    "Invalid staff role.": (400, "INVALID_ROLE"),
+                    "Salary cannot be negative.": (400, "INVALID_SALARY"),
+                    "An account with this email already exists.": (409, "CONFLICT"),
+                    "Duplicate email or staff record detected.": (409, "CONFLICT"),
+                }
+
+                if status_code == -1:
+                    return {
+                        "status": 500,
+                        "error": "DATABASE_ERROR",
+                        "message": "Unable to add staff.",
+                    }
+
+            http_status, error_code = error_mapping.get(
+                status_message,
+                (400, "BAD_REQUEST"),
+            )
+
+            return {
+                "status": http_status,
+                "error": error_code,
+                "message": status_message,
+            }
+
+    except psycopg.Error as e:
+        print("Add Shop Staff DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to add staff.",
+        }
+
+
+def get_shop_staff_indb(user_id: int, shop_id: int):
+    cursor_name = "shop_staff_cursor"
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_shop_staff(
+                        %s, %s, %s, NULL, NULL
+                    );
+                    """,
+                    (user_id, shop_id, cursor_name),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                _, status_code, status_message = result
+
+                if status_code != 200:
+                    return {
+                        "status": status_code,
+                        "error": "FETCH_FAILED",
+                        "message": status_message,
+                    }
+
+            with con.cursor(row_factory=dict_row) as dict_cur:
+                dict_cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(sql.Identifier(cursor_name))
+                )
+                staff_list = dict_cur.fetchall()
+                dict_cur.execute(
+                    sql.SQL("CLOSE {}").format(sql.Identifier(cursor_name))
+                )
+
+            return {
+                "status": 200,
+                "message": status_message,
+                "data": staff_list,
+            }
+
+    except psycopg.Error as e:
+        print("Get Shop Staff DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop staff.",
+        }
+
+
+def update_shop_staff_indb(
+    owner_user_id: int,
+    shop_id: int,
+    staff_id: int,
+    role_id: int | None = None,
+    salary=None,
+    is_active: bool | None = None,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_staff(
+                        %s, %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        owner_user_id,
+                        shop_id,
+                        staff_id,
+                        role_id,
+                        salary,
+                        is_active,
+                    ),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+                if status_code == 200:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "UPDATE_FAILED",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Update Shop Staff DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update staff.",
+        }
+
+
+def get_shop_services_indb(shop_id: int, include_inactive: bool = False):
+    cursor_name = "shop_services_cursor"
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_shop_services(
+                        %s, %s, %s, NULL, NULL
+                    );
+                    """,
+                    (shop_id, include_inactive, cursor_name),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                _, status_code, status_message = result
+
+                if status_code != 200:
+                    return {
+                        "status": status_code,
+                        "error": "NOT_FOUND" if status_code == 404 else "FETCH_FAILED",
+                        "message": status_message,
+                    }
+
+            with con.cursor(row_factory=dict_row) as dict_cur:
+                dict_cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(sql.Identifier(cursor_name))
+                )
+                services = dict_cur.fetchall()
+                dict_cur.execute(
+                    sql.SQL("CLOSE {}").format(sql.Identifier(cursor_name))
+                )
+
+            return {
+                "status": 200,
+                "message": status_message,
+                "data": services,
+            }
+
+    except psycopg.Error as e:
+        print("Get Shop Services DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop services.",
+        }
+
+
+def add_shop_combo_indb(user_id: int, shop_id: int, data: dict):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_add_shop_combo(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        data.get("combo_name"),
+                        data.get("description"),
+                        data.get("combo_price"),
+                        data.get("is_active", True),
+                        data.get("valid_from"),
+                        data.get("valid_until"),
+                        Jsonb(data.get("services", [])),
+                        Jsonb(data.get("media", [])),
+                    ),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                combo_id, status_code, status_message = result
+                if status_code == 201:
+                    con.commit()
+                    return {
+                        "status": 201,
+                        "message": status_message,
+                        "data": {
+                            "combo_id": combo_id,
+                            "shop_id": shop_id,
+                            "combo_name": data.get("combo_name"),
+                            "description": data.get("description"),
+                            "combo_price": data.get("combo_price"),
+                            "is_active": data.get("is_active", True),
+                            "valid_from": data.get("valid_from"),
+                            "valid_until": data.get("valid_until"),
+                            "services": data.get("services", []),
+                            "media": data.get("media", []),
+                        },
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "CREATE_FAILED",
+                    "message": status_message,
+                }
+
+    except psycopg.Error as e:
+        print("Add Shop Combo DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to create combo offer.",
+        }
+
+
+def get_shop_combos_indb(shop_id: int, include_inactive: bool = False):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT public.get_shop_combos(%s, %s);",
+                    (shop_id, include_inactive),
+                )
+                row = cur.fetchone()
+                return {
+                    "status": 200,
+                    "message": "Shop combos fetched successfully.",
+                    "data": row[0] if row and row[0] is not None else [],
+                }
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        if "not found" in msg.lower():
+            return {
+                "status": 404,
+                "error": "NOT_FOUND",
+                "message": msg,
+            }
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except psycopg.Error as e:
+        print("Get Shop Combos DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop combos.",
+        }
+
+
+def update_shop_combo_indb(user_id: int, shop_id: int, combo_id: int, data: dict):
+    services = data.get("services")
+    media = data.get("media")
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_update_shop_combo(
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        combo_id,
+                        data.get("combo_name"),
+                        data.get("description"),
+                        data.get("combo_price"),
+                        data.get("is_active"),
+                        data.get("valid_from"),
+                        data.get("valid_until"),
+                        Jsonb(services) if services is not None else None,
+                        Jsonb(media) if media is not None else None,
+                    ),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    con.rollback()
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                status_code, status_message = result
+                if status_code == 200:
+                    con.commit()
+                    return {
+                        "status": 200,
+                        "message": status_message,
+                    }
+
+                con.rollback()
+                return {
+                    "status": status_code,
+                    "error": "UPDATE_FAILED",
+                    "message": status_message,
+                }
+    except psycopg.Error as e:
+        print("Update Shop Combo DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to update combo offer.",
+        }
+
+
+def verify_shop_owner_indb(user_id: int, shop_id: int):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT o.ownerid
+                    FROM public.shops AS s
+                    JOIN public.owners AS o
+                      ON o.ownerid = s.ownerid
+                    JOIN public.users AS u
+                      ON u.userid = o.userid
+                    WHERE s.shopid = %s
+                      AND u.userid = %s
+                      AND u.roleid = 2
+                      AND u.status = TRUE
+                    LIMIT 1;
+                    """,
+                    (shop_id, user_id),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute("SELECT 1 FROM public.shops WHERE shopid = %s;", (shop_id,))
+                    if cur.fetchone() is None:
+                        return {
+                            "status": 404,
+                            "message": "Shop not found.",
+                        }
+                    return {
+                        "status": 403,
+                        "message": "An active owner account for this shop is required.",
+                    }
+                return {"status": 200, "owner_id": row[0]}
+    except psycopg.Error as e:
+        print("Verify Shop Owner DB Error:", e)
+        return {
+            "status": 500,
+            "message": "Database error while verifying shop ownership.",
+        }

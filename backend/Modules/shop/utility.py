@@ -99,3 +99,161 @@ def get_shop_slots(
     counter_id: int | None = None,
 ):
     return get_shop_slots_from_db(shop_id, service_id, booking_date, counter_id)
+
+
+def add_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_name: str,
+    estimated_time_min: int,
+    price: float,
+    description: str | None = None,
+    media: list[dict] | None = None,
+):
+    return add_shop_service_indb(
+        user_id,
+        shop_id,
+        service_name,
+        estimated_time_min,
+        price,
+        description,
+        media,
+    )
+
+
+def update_shop_service(
+    user_id: int,
+    shop_id: int,
+    service_id: int,
+    service_name: str | None = None,
+    estimated_time_min: int | None = None,
+    price=None,
+    is_active: bool | None = None,
+    description: str | None = None,
+    media: list[dict] | None = None,
+):
+    return update_shop_service_indb(
+        user_id,
+        shop_id,
+        service_id,
+        service_name,
+        estimated_time_min,
+        price,
+        is_active,
+        description,
+        media,
+    )
+
+
+def add_shop_counter(
+    user_id: int,
+    shop_id: int,
+    counter_name: str,
+    counter_status: str = "CLOSED",
+    current_staff_id: int | None = None,
+):
+    return add_shop_counter_indb(
+        user_id,
+        shop_id,
+        counter_name,
+        counter_status,
+        current_staff_id,
+    )
+
+
+def add_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    fullname: str,
+    email: str,
+    password: str,
+    phone: str | None,
+    address: str | None,
+    role_id: int,
+    salary,
+):
+    return add_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        fullname,
+        email,
+        password,
+        phone,
+        address,
+        role_id,
+        salary,
+    )
+
+
+def get_shop_staff(user_id: int, shop_id: int):
+    return get_shop_staff_indb(user_id, shop_id)
+
+
+def update_shop_staff(
+    owner_user_id: int,
+    shop_id: int,
+    staff_id: int,
+    role_id: int | None = None,
+    salary=None,
+    is_active: bool | None = None,
+):
+    return update_shop_staff_indb(
+        owner_user_id,
+        shop_id,
+        staff_id,
+        role_id,
+        salary,
+        is_active,
+    )
+
+
+def get_shop_services(shop_id: int, include_inactive: bool = False):
+    return get_shop_services_indb(shop_id, include_inactive)
+
+
+def add_shop_combo(user_id: int, shop_id: int, data: dict):
+    return add_shop_combo_indb(user_id, shop_id, data)
+
+
+def get_shop_combos(shop_id: int, include_inactive: bool = False):
+    return get_shop_combos_indb(shop_id, include_inactive)
+
+
+def update_shop_combo(user_id: int, shop_id: int, combo_id: int, data: dict):
+    return update_shop_combo_indb(user_id, shop_id, combo_id, data)
+
+
+def generate_cloudinary_signature(user_id: int, shop_id: int, folder_suffix: str | None = "combos"):
+    auth_check = verify_shop_owner_indb(user_id, shop_id)
+    if auth_check.get("status") != 200:
+        return auth_check
+
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    api_key = os.getenv("CLOUDINARY_API_KEY")
+    api_secret = os.getenv("CLOUDINARY_API_SECRET")
+
+    if not cloud_name or not api_key or not api_secret:
+        return {
+            "status": 500,
+            "message": "Cloudinary credentials are not configured on the server.",
+        }
+
+    owner_id = auth_check["owner_id"]
+    timestamp = int(time.time())
+    suffix = (folder_suffix or "combos").strip("/")
+    folder = f"queueless/owners/{owner_id}/shops/{shop_id}/{suffix}"
+
+    params_to_sign = f"folder={folder}&timestamp={timestamp}{api_secret}"
+    signature = hashlib.sha1(params_to_sign.encode("utf-8")).hexdigest()
+
+    return {
+        "status": 200,
+        "message": "Cloudinary upload signature generated.",
+        "data": {
+            "signature": signature,
+            "timestamp": timestamp,
+            "api_key": api_key,
+            "cloud_name": cloud_name,
+            "folder": folder,
+        },
+    }

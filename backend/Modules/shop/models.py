@@ -1,5 +1,7 @@
+from datetime import datetime
+from decimal import Decimal
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class OperatingDay(BaseModel):
@@ -112,7 +114,175 @@ class ManageTokenRequest(BaseModel):
 
 
 class WalkinTokenRequest(BaseModel):
-    service_id: int = Field(..., gt=0)
+    service_id: int | None = Field(default=None, gt=0)
+    combo_id: int | None = Field(default=None, gt=0)
     guest_name: str = Field(..., min_length=2, max_length=100)
     guest_phone: str | None = Field(default=None, min_length=10, max_length=15)
     is_priority: bool = False
+
+    @model_validator(mode="after")
+    def validate_service_or_combo(self):
+        if (self.service_id is None) == (self.combo_id is None):
+            raise ValueError("Provide either service_id or combo_id, not both.")
+        return self
+
+
+class ComboMediaItem(BaseModel):
+    media_type: Literal["IMAGE", "VIDEO"]
+    media_url: str = Field(..., min_length=1)
+    thumbnail_url: str | None = None
+    public_id: str | None = None
+    display_order: int = Field(default=0, ge=0)
+
+
+class CreateServiceRequest(BaseModel):
+    service_name: str
+    description: str | None = None
+    estimated_time_min: int = Field(default=15, gt=0)
+    price: Decimal = Field(default=Decimal("0.00"), ge=0)
+    media: list[ComboMediaItem] = Field(default_factory=list)
+
+
+class UpdateServiceRequest(BaseModel):
+    service_name: str | None = None
+    description: str | None = None
+    estimated_time_min: int | None = Field(default=None, gt=0)
+    price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+    media: list[ComboMediaItem] | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [
+                self.service_name,
+                self.description,
+                self.estimated_time_min,
+                self.price,
+                self.is_active,
+                self.media,
+            ]
+        ):
+            raise ValueError("At least one field is required to update.")
+
+        if self.service_name is not None and not self.service_name.strip():
+            raise ValueError("Service name cannot be empty.")
+
+        return self
+
+
+class CreateCounterRequest(BaseModel):
+    counter_name: str = Field(..., min_length=1, max_length=100)
+    status: Literal["OPEN", "CLOSED"] = "CLOSED"
+    current_staff_id: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_counter_name(self):
+        if not self.counter_name.strip():
+            raise ValueError("Counter name cannot be empty.")
+        self.counter_name = self.counter_name.strip()
+        return self
+
+
+class AddStaffRequest(BaseModel):
+    fullname: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    phone: str | None = None
+    address: str | None = None
+    role_id: int = Field(..., gt=0)
+    salary: Decimal | None = Field(default=None, ge=0)
+
+
+class UpdateStaffRequest(BaseModel):
+    role_id: int | None = Field(default=None, gt=0)
+    salary: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if all(
+            value is None
+            for value in [self.role_id, self.salary, self.is_active]
+        ):
+            raise ValueError("At least one field is required to update.")
+        return self
+
+
+class ComboServiceItem(BaseModel):
+    service_id: int = Field(..., gt=0)
+    quantity: int = Field(default=1, ge=1)
+
+
+class CreateComboRequest(BaseModel):
+    combo_name: str = Field(..., min_length=1, max_length=150)
+    description: str | None = None
+    combo_price: Decimal = Field(..., ge=0)
+    is_active: bool = True
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    services: list[ComboServiceItem] = Field(..., min_length=1)
+    media: list[ComboMediaItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_combo(self):
+        if not self.combo_name.strip():
+            raise ValueError("Combo name cannot be empty.")
+        self.combo_name = self.combo_name.strip()
+
+        if self.valid_from is not None and self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be later than valid_from.")
+
+        service_ids = [item.service_id for item in self.services]
+        if len(service_ids) != len(set(service_ids)):
+            raise ValueError("Duplicate service_id values are not allowed in the same combo.")
+
+        return self
+
+
+class UpdateComboRequest(BaseModel):
+    combo_name: str | None = Field(default=None, min_length=1, max_length=150)
+    description: str | None = None
+    combo_price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    services: list[ComboServiceItem] | None = Field(default=None, min_length=1)
+    media: list[ComboMediaItem] | None = None
+
+    @model_validator(mode="after")
+    def validate_update_combo(self):
+        if all(
+            value is None
+            for value in [
+                self.combo_name,
+                self.description,
+                self.combo_price,
+                self.is_active,
+                self.valid_from,
+                self.valid_until,
+                self.services,
+                self.media,
+            ]
+        ):
+            raise ValueError("At least one field is required to update.")
+
+        if self.combo_name is not None:
+            if not self.combo_name.strip():
+                raise ValueError("Combo name cannot be empty.")
+            self.combo_name = self.combo_name.strip()
+
+        if self.valid_from is not None and self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be later than valid_from.")
+
+        if self.services is not None:
+            service_ids = [item.service_id for item in self.services]
+            if len(service_ids) != len(set(service_ids)):
+                raise ValueError("Duplicate service_id values are not allowed in the same combo.")
+
+        return self
+
+
+class CloudinarySignatureRequest(BaseModel):
+    folder_suffix: str | None = Field(default="combos", max_length=60, pattern=r"^[a-zA-Z0-9_-]+$")

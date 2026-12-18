@@ -9,6 +9,14 @@ from .models import (
     CallNextTokenRequest,
     ManageTokenRequest,
     WalkinTokenRequest,
+    CreateServiceRequest,
+    UpdateServiceRequest,
+    CreateCounterRequest,
+    AddStaffRequest,
+    UpdateStaffRequest,
+    CreateComboRequest,
+    UpdateComboRequest,
+    CloudinarySignatureRequest,
 )
 from .utility import (
     create_shop,
@@ -23,7 +31,18 @@ from .utility import (
     call_next_token,
     manage_shop_token,
     issue_walkin_token,
-    get_shop_slots
+    get_shop_slots,
+    add_shop_service,
+    update_shop_service,
+    add_shop_counter,
+    add_shop_staff,
+    get_shop_staff,
+    update_shop_staff,
+    get_shop_services,
+    add_shop_combo,
+    get_shop_combos,
+    update_shop_combo,
+    generate_cloudinary_signature,
 )
 
 router = APIRouter()
@@ -484,3 +503,339 @@ def get_shop_slots_route(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=message or "Unable to retrieve shop slots.",
     )
+
+
+@router.post("/{shop_id}/services", status_code=status.HTTP_201_CREATED)
+def add_shop_service_route(
+    data: CreateServiceRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    payload = data.model_dump()
+    response = add_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_name=data.service_name,
+        estimated_time_min=data.estimated_time_min,
+        price=data.price,
+        description=data.description,
+        media=payload.get("media", []),
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
+
+    if response.get("status") == 409:
+        raise HTTPException(status_code=409, detail=response["message"])
+
+    if response.get("status") == 400:
+        raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 201:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/services/{service_id}")
+def update_shop_service_route(
+    data: UpdateServiceRequest,
+    shop_id: int = Path(..., gt=0),
+    service_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    payload = data.model_dump()
+    response = update_shop_service(
+        user_id=user_id,
+        shop_id=shop_id,
+        service_id=service_id,
+        service_name=data.service_name,
+        estimated_time_min=data.estimated_time_min,
+        price=data.price,
+        is_active=data.is_active,
+        description=data.description,
+        media=payload.get("media"),
+    )
+
+    if response.get("status") == 403:
+        raise HTTPException(status_code=403, detail=response["message"])
+
+    if response.get("status") == 404:
+        raise HTTPException(status_code=404, detail=response["message"])
+
+    if response.get("status") == 409:
+        raise HTTPException(status_code=409, detail=response["message"])
+
+    if response.get("status") == 400:
+        raise HTTPException(status_code=400, detail=response["message"])
+
+    if response.get("status") != 200:
+        raise HTTPException(status_code=500, detail=response["message"])
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.post("/{shop_id}/counters", status_code=status.HTTP_201_CREATED)
+def add_shop_counter_route(
+    data: CreateCounterRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_counter(
+        user_id=user_id,
+        shop_id=shop_id,
+        counter_name=data.counter_name,
+        counter_status=data.status,
+        current_staff_id=data.current_staff_id,
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to create counter."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.post("/{shop_id}/staff", status_code=status.HTTP_201_CREATED)
+def add_shop_staff_route(
+    data: AddStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = add_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        fullname=data.fullname,
+        email=data.email,
+        password=data.password,
+        phone=data.phone,
+        address=data.address,
+        role_id=data.role_id,
+        salary=data.salary,
+    )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail={
+                "error": response.get("error"),
+                "message": response.get("message"),
+            },
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.get("/{shop_id}/staff")
+def get_shop_staff_route(
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = get_shop_staff(user_id=user_id, shop_id=shop_id)
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/staff/{staff_id}")
+def update_shop_staff_route(
+    data: UpdateStaffRequest,
+    shop_id: int = Path(..., gt=0),
+    staff_id: int = Path(..., gt=0),
+    owner_user_id: int = Depends(require_active_user),
+):
+    response = update_shop_staff(
+        owner_user_id=owner_user_id,
+        shop_id=shop_id,
+        staff_id=staff_id,
+        role_id=data.role_id,
+        salary=data.salary,
+        is_active=data.is_active,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to update staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.get("/{shop_id}/services")
+def get_shop_services_route(
+    shop_id: int = Path(..., gt=0),
+    include_inactive: bool = Query(default=False),
+):
+    response = get_shop_services(
+        shop_id=shop_id,
+        include_inactive=include_inactive,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop services."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.post("/{shop_id}/combos", status_code=status.HTTP_201_CREATED)
+def add_shop_combo_route(
+    data: CreateComboRequest,
+    shop_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = add_shop_combo(
+        user_id=user_id,
+        shop_id=shop_id,
+        data=data.model_dump(),
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 201:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to create combo offer."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.get("/{shop_id}/combos")
+def get_shop_combos_route(
+    shop_id: int = Path(..., gt=0),
+    include_inactive: bool = Query(default=False),
+):
+    response = get_shop_combos(
+        shop_id=shop_id,
+        include_inactive=include_inactive,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop combos."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
+
+
+@router.patch("/{shop_id}/combos/{combo_id}")
+def update_shop_combo_route(
+    data: UpdateComboRequest,
+    shop_id: int = Path(..., gt=0),
+    combo_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    response = update_shop_combo(
+        user_id=user_id,
+        shop_id=shop_id,
+        combo_id=combo_id,
+        data=data.model_dump(),
+    )
+
+    if response.get("status") in {400, 403, 404, 409}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to update combo offer."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+    }
+
+
+@router.post("/{shop_id}/media/signature")
+def get_cloudinary_signature_route(
+    shop_id: int = Path(..., gt=0),
+    data: CloudinarySignatureRequest | None = Body(default=None),
+    user_id: int = Depends(require_active_user),
+):
+    suffix = data.folder_suffix if data else "combos"
+    response = generate_cloudinary_signature(
+        user_id=user_id,
+        shop_id=shop_id,
+        folder_suffix=suffix,
+    )
+
+    if response.get("status") in {403, 404}:
+        raise HTTPException(
+            status_code=response["status"],
+            detail=response["message"],
+        )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=500,
+            detail=response.get("message", "Unable to generate upload signature."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
