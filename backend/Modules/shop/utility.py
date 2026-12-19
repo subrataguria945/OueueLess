@@ -27,6 +27,7 @@ from .database import (
     verify_shop_owner_indb,
     get_shop_slots_from_db,
     get_shop_public_staff_indb,
+    get_nearby_shops_indb,
 )
 
 
@@ -291,3 +292,21 @@ def get_shop_slots(
 
 def get_shop_public_staff(shop_id: int):
     return get_shop_public_staff_indb(shop_id)
+
+
+def get_nearby_shops(
+    latitude: float,
+    longitude: float,
+    radius_km: float | None = None,
+    search: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+):
+    return get_nearby_shops_indb(
+        latitude=latitude,
+        longitude=longitude,
+        radius_km=radius_km,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )

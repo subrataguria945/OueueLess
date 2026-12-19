@@ -1473,3 +1473,49 @@ def get_shop_public_staff_indb(shop_id: int):
             "error": "DATABASE_ERROR",
             "message": "Unable to fetch shop staff.",
         }
+
+
+def get_nearby_shops_indb(
+    latitude: float,
+    longitude: float,
+    radius_km: float | None = None,
+    search: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+):
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT public.get_nearby_shops(
+                        %s::double precision,
+                        %s::double precision,
+                        %s::double precision,
+                        %s::text,
+                        %s::int,
+                        %s::int
+                    );
+                    """,
+                    (latitude, longitude, radius_km, search, limit, offset),
+                )
+                row = cur.fetchone()
+                return {
+                    "status": 200,
+                    "message": "Nearby shops fetched successfully.",
+                    "data": row[0] if row and row[0] is not None else [],
+                }
+    except psycopg.errors.RaiseException as e:
+        msg = str(e).split("\n")[0].strip()
+        return {
+            "status": 400,
+            "error": "BAD_REQUEST",
+            "message": msg,
+        }
+    except psycopg.Error as e:
+        print("Get Nearby Shops DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch nearby shops.",
+        }
