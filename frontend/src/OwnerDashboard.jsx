@@ -4,7 +4,9 @@ import { OwnerLayout } from "./owner/OwnerLayout";
 import { OwnerOverviewPage } from "./owner/pages/OwnerOverviewPage";
 import { OwnerShopsPage } from "./owner/pages/OwnerShopsPage";
 import { OwnerShopDetailPage } from "./owner/pages/OwnerShopDetailPage";
+import { OwnerShopFormPage } from "./owner/pages/OwnerShopFormPage";
 import { OwnerQueuePage } from "./owner/pages/OwnerQueuePage";
+import { OwnerStaffPage } from "./owner/pages/OwnerStaffPage";
 import { OwnerProfilePage } from "./owner/pages/OwnerProfilePage";
 import { checkIsOwner } from "./authRole";
 
@@ -42,8 +44,11 @@ export function OwnerDashboard() {
           <Route path="/" element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<OwnerOverviewPage />} />
           <Route path="shops" element={<OwnerShopsPage />} />
+          <Route path="shops/new" element={<OwnerShopFormPage />} />
           <Route path="shops/:id" element={<OwnerShopDetailPage />} />
+          <Route path="shops/:id/edit" element={<OwnerShopFormPage />} />
           <Route path="queue" element={<OwnerQueuePage />} />
+          <Route path="staff" element={<OwnerStaffPage />} />
           <Route path="profile" element={<OwnerProfilePage />} />
           <Route path="*" element={<Navigate to="dashboard" replace />} />
         </Routes>

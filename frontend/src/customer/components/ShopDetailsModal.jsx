@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { ShopAvatar } from "../../ShopAvatar";
 import { fetchShopServiceDetails } from "../customerApi";
 import { formatDistanceLabel, getShopDistanceKm } from "../../locationUtils";
+import { buildGoogleMapsDirectionsUrl } from "../../mapConfig";
 
 export function ShopDetailsModal({
   isOpen,
@@ -46,6 +47,12 @@ export function ShopDetailsModal({
   const ownerName = raw.owner_name || shop.owner || "";
   const maxDailyTokens = raw.max_daily_tokens ?? shop.maxDailyTokens ?? null;
   const distLabel = formatDistanceLabel(getShopDistanceKm(userLocation, shop));
+  const directionsUrl = buildGoogleMapsDirectionsUrl({
+    latitude: raw.latitude ?? shop.latitude,
+    longitude: raw.longitude ?? shop.longitude,
+    address,
+    name: displayName,
+  });
 
   const servicesList =
     Array.isArray(detailData?.services) && detailData.services.length > 0
@@ -243,6 +250,17 @@ export function ShopDetailsModal({
             borderBottomRightRadius: "18px",
           }}
         >
+          {directionsUrl && (
+            <a
+              href={directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ql-btn-modal-cancel"
+              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
+            >
+              🧭 Directions
+            </a>
+          )}
           <button
             type="button"
             className="ql-btn-modal-cancel"

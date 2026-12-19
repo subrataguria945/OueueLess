@@ -1,21 +1,49 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useNavigate } from "react-router";
 import { useCustomer } from "../CustomerContext";
-import { fetchActiveShopsByPincode } from "../../shopUtils";
+import { fetchActiveShopsByPincode, buildShopSearchSuggestions } from "../../shopUtils";
 import { ShopAvatar } from "../../ShopAvatar";
 import { CustomerShopsMap } from "../components/CustomerShopsMap";
 import { LocationPermissionModal } from "../components/LocationPermissionModal";
-import { ShopDetailsModal } from "../components/ShopDetailsModal";
+import {
+  InfiniteScrollSentinel,
+  InfiniteScrollFooter,
+} from "../../admin/components/InfiniteScrollTrigger";
 import { useCustomerLocation } from "../useCustomerLocation";
 import { getShopDistanceKm, formatDistanceLabel } from "../../locationUtils";
+import "../components/ShopSearchSuggestions.css";
+
+const PORTAL_SHOPS_BATCH_SIZE = 6;
 
 export function CustomerShopsPage() {
+  const navigate = useNavigate();
   const { shops, openBookModal, toggleFavoriteShop, favoriteShopIds } = useCustomer();
 
   const [activeCategory, setActiveCategory] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PORTAL_SHOPS_BATCH_SIZE);
   const [pincodeShopsResult, setPincodeShopsResult] = useState(null);
   const [showMap, setShowMap] = useState(false);
-  const [detailShop, setDetailShop] = useState(null);
+  const searchWrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!suggestionsOpen) return undefined;
+    const handleOutside = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSuggestionsOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setSuggestionsOpen(false);
+    };
+    document.addEventListener("click", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("click", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [suggestionsOpen]);
 
   const {
     userLocation,
@@ -76,6 +104,21 @@ export function CustomerShopsPage() {
         String(shop.pincode || "").toLowerCase().includes(q);
       return matchesCat && matchesSearch;
     })
+  );
+
+  const visibleShops = useMemo(
+    () => filteredShops.slice(0, visibleCount),
+    [filteredShops, visibleCount]
+  );
+  const hasMoreShops = visibleCount < filteredShops.length;
+
+  const handleLoadMoreShops = useCallback(() => {
+    setVisibleCount((prev) => Math.min(prev + PORTAL_SHOPS_BATCH_SIZE, filteredShops.length));
+  }, [filteredShops.length]);
+
+  const searchSuggestions = useMemo(
+    () => buildShopSearchSuggestions(shops, searchTerm, 6, 4),
+    [shops, searchTerm]
   );
 
   return (
@@ -192,15 +235,95 @@ export function CustomerShopsPage() {
       />
 
       {/* Search Input */}
-      <div style={{ marginBottom: "16px" }}>
+      <div ref={searchWrapRef} className="cst-suggest-wrap" style={{ marginBottom: "16px", position: "relative" }}>
         <input
           type="text"
           placeholder="Search by shop name, service, or locality..."
           className="cst-shop-select-box"
-          style={{ padding: "12px 16px", fontSize: "14px", borderRadius: "var(--cst-radius-lg)" }}
+          style={{ padding: "12px 16px", fontSize: "14px", borderRadius: "var(--cst-radius-lg)", width: "100%", boxSizing: "border-box" }}
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onClick={() => setSuggestionsOpen(true)}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            setVisibleCount(PORTAL_SHOPS_BATCH_SIZE);
+            setSuggestionsOpen(true);
+          }}
         />
+
+        {suggestionsOpen && (
+          <div className="ql-suggest-dropdown" role="listbox" aria-label="Shop suggestions">
+            {searchSuggestions.keywords.length > 0 && (
+              <div className="ql-suggest-section">
+                <div className="ql-suggest-section-title">Matching Services &amp; Areas</div>
+                <div className="ql-suggest-keywords">
+                  {searchSuggestions.keywords.map((kw) => (
+                    <button
+                      key={`${kw.kind}-${kw.label}`}
+                      type="button"
+                      className="ql-suggest-kw-chip"
+                      onClick={() => {
+                        setSearchTerm(kw.label);
+                        setVisibleCount(PORTAL_SHOPS_BATCH_SIZE);
+                        setSuggestionsOpen(false);
+                      }}
+                    >
+                      <span>{kw.kind === "location" ? "📍" : kw.kind === "category" ? "🏷️" : "🔍"}</span>
+                      <span>{kw.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="ql-suggest-section">
+              <div className="ql-suggest-section-title">
+                {searchTerm.trim() ? "Suggested Shops" : "Popular & Open Shops"}
+              </div>
+              {searchSuggestions.shops.length === 0 ? (
+                <div className="ql-suggest-empty">
+                  No matching shops found for &ldquo;{searchTerm.trim()}&rdquo;.
+                </div>
+              ) : (
+                <div className="ql-suggest-list">
+                  {searchSuggestions.shops.map((shop) => {
+                    const distLabel = formatDistanceLabel(getShopDistanceKm(userLocation, shop));
+                    const isOpen = shop.status === "open";
+                    return (
+                      <div
+                        key={shop.id}
+                        role="option"
+                        className="ql-suggest-item"
+                        onClick={() => {
+                          setSuggestionsOpen(false);
+                          navigate(`/shop/${shop.id}`, { state: { shop } });
+                        }}
+                      >
+                        <ShopAvatar shop={shop} className="ql-suggest-avatar" />
+                        <div className="ql-suggest-info">
+                          <div className="ql-suggest-name-row">
+                            <strong>{shop.name}</strong>
+                            <span className={`ql-suggest-status ${isOpen ? "open" : "closed"}`}>
+                              ● {isOpen ? "Open" : "Closed"}
+                            </span>
+                          </div>
+                          <div className="ql-suggest-sub">
+                            <span>{shop.location || shop.categoryLabel}</span>
+                            {distLabel && <span className="ql-suggest-dist">• {distLabel}</span>}
+                          </div>
+                        </div>
+                        <span className="ql-suggest-arrow" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Category Filter Chips */}
@@ -210,7 +333,10 @@ export function CustomerShopsPage() {
             key={cat.id}
             type="button"
             className={`cst-cat-chip ${activeCategory === cat.id ? "active" : ""}`}
-            onClick={() => setActiveCategory(cat.id)}
+            onClick={() => {
+              setActiveCategory(cat.id);
+              setVisibleCount(PORTAL_SHOPS_BATCH_SIZE);
+            }}
           >
             {cat.label}
           </button>
@@ -219,7 +345,7 @@ export function CustomerShopsPage() {
 
       {/* Shops Grid */}
       <div className="cst-shops-grid">
-        {filteredShops.map((shop) => {
+        {visibleShops.map((shop) => {
           const distKm = getShopDistanceKm(userLocation, shop);
           const distLabel = formatDistanceLabel(distKm);
           return (
@@ -227,7 +353,7 @@ export function CustomerShopsPage() {
             key={shop.id}
             className="cst-shop-card"
             style={{ cursor: "pointer" }}
-            onClick={() => setDetailShop(shop)}
+            onClick={() => navigate(`/shop/${shop.id}`, { state: { shop } })}
           >
             <div className="cst-shop-card-head">
               <div className="cst-shop-badge-and-name">
@@ -313,6 +439,27 @@ export function CustomerShopsPage() {
         })}
       </div>
 
+      {filteredShops.length > 0 && (
+        <>
+          <InfiniteScrollSentinel
+            hasMore={hasMoreShops}
+            isLoadingMore={false}
+            onLoadMore={handleLoadMoreShops}
+            loadedCount={visibleShops.length}
+            batchSize={PORTAL_SHOPS_BATCH_SIZE}
+          />
+          <InfiniteScrollFooter
+            loadedCount={visibleShops.length}
+            totalCount={filteredShops.length}
+            hasMore={hasMoreShops}
+            isLoadingMore={false}
+            onLoadMore={handleLoadMoreShops}
+            itemLabel="shops"
+            batchSize={PORTAL_SHOPS_BATCH_SIZE}
+          />
+        </>
+      )}
+
       {filteredShops.length === 0 && (
         <div
           style={{
@@ -328,13 +475,6 @@ export function CustomerShopsPage() {
           <p>Try searching for a different keyword or select "All Categories".</p>
         </div>
       )}
-      <ShopDetailsModal
-        isOpen={Boolean(detailShop)}
-        shop={detailShop}
-        userLocation={userLocation}
-        onClose={() => setDetailShop(null)}
-        onBookToken={(shop) => openBookModal(shop)}
-      />
     </div>
   );
 }

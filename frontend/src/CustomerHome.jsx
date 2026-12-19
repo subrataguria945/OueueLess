@@ -1,9 +1,17 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router";
 import { AdminImageCropModal } from "./AdminImageCropModal";
 import { checkIsAdmin, checkIsOwner, formatMemberSince, formatName } from "./authRole";
 import { ShopAvatar } from "./ShopAvatar";
-import { loadCachedCustomerShops, fetchCustomerShops, fetchActiveShopsByPincode } from "./shopUtils";
+import {
+  loadCachedCustomerShops,
+  fetchCustomerShops,
+  fetchNearbyShops,
+  fetchActiveShopsByPincode,
+  preloadCustomerShops,
+  getPreloadedCustomerShops,
+  isCustomerShopsPreloadDone,
+} from "./shopUtils";
 import {
   safeCacheJson,
   EMPTY_CUSTOMER_PROFILE,
@@ -15,9 +23,7 @@ import {
   fetchCustomerBookingsFromApi,
   updateCustomerProfileInApi,
   changeCustomerPasswordInApi,
-  bookCustomerTokenInApi,
   cancelCustomerTokenInApi,
-  fetchShopServiceDetails,
   isActiveTokenStatus,
   persistUpdatedCustomerUser,
   loadCustomerAccountBookings,
@@ -25,17 +31,24 @@ import {
 } from "./customer/customerApi";
 import { CustomerShopsMap } from "./customer/components/CustomerShopsMap";
 import { LocationPermissionModal } from "./customer/components/LocationPermissionModal";
-import { ShopDetailsModal } from "./customer/components/ShopDetailsModal";
 import { TokenQrCode } from "./customer/components/TokenQrCode";
+import {
+  InfiniteScrollSentinel,
+  InfiniteScrollFooter,
+} from "./admin/components/InfiniteScrollTrigger";
 import { useCustomerLocation } from "./customer/useCustomerLocation";
 import { getShopDistanceKm, formatDistanceLabel } from "./locationUtils";
 import "./CustomerHome.css";
+
+const HOME_SCROLL_BATCH_SIZE = 6;
 
 export function CustomerHome() {
   const navigate = useNavigate();
   const searchInputRef = useRef(null);
   const shopsSectionRef = useRef(null);
   const howItWorksRef = useRef(null);
+  const aboutRef = useRef(null);
+  const contactRef = useRef(null);
   const fileInputRef = useRef(null);
   const profileMenuRef = useRef(null);
 
@@ -43,6 +56,14 @@ export function CustomerHome() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState("Select Location");
+  const [visibleCount, setVisibleCount] = useState(HOME_SCROLL_BATCH_SIZE);
+  const [contactForm, setContactForm] = useState({
+    name: "",
+    email: "",
+    topic: "General Support",
+    message: "",
+  });
+  const [contactSent, setContactSent] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [pincodeShopsResult, setPincodeShopsResult] = useState(null);
   const [activeCategory, setActiveCategory] = useState("all");
@@ -75,9 +96,11 @@ export function CustomerHome() {
     handleClearLocation,
     sortShopsByDistance,
   } = useCustomerLocation({
-    autoDetect: Boolean(currentUser),
+    autoDetect: true,
     watchPosition: Boolean(currentUser),
   });
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
 
   // Profile Dropdown state
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -194,8 +217,13 @@ export function CustomerHome() {
     }
   }, [tokenHistory, currentUser]);
 
-  // Real Live Shops State (zero demo data, zero guessed coordinates)
-  const [shops, setShops] = useState(() => loadCachedCustomerShops());
+  // Real Live Shops State (preloaded before first page opens, zero demo data)
+  const [shops, setShops] = useState(() => getPreloadedCustomerShops() || loadCachedCustomerShops());
+  const [shopsReady, setShopsReady] = useState(
+    () =>
+      isCustomerShopsPreloadDone() ||
+      (getPreloadedCustomerShops() || loadCachedCustomerShops()).length > 0
+  );
   const [isShopsLoading, setIsShopsLoading] = useState(false);
 
   useEffect(() => {
@@ -206,52 +234,121 @@ export function CustomerHome() {
       // Ignore storage errors
     }
 
-    const loadShops = async (silent = false) => {
-      if (!silent) setIsShopsLoading(true);
-      try {
-        const cleanList = await fetchCustomerShops();
-        if (isMounted && Array.isArray(cleanList) && cleanList.length > 0) {
-          setShops(cleanList);
-          safeCacheJson("ql_shops", cleanList);
+    const initPreloadAndSync = async () => {
+      if (!isCustomerShopsPreloadDone()) {
+        try {
+          const preloaded = await preloadCustomerShops({ timeoutMs: 4000 });
+          if (isMounted && Array.isArray(preloaded) && preloaded.length > 0) {
+            setShops((prev) =>
+              prev && prev.length > 0 ? prev : preloaded
+            );
+          }
+        } finally {
+          if (isMounted) {
+            setShopsReady(true);
+            setIsShopsLoading(false);
+          }
         }
-      } catch (err) {
-        if (!silent) console.warn("Could not load shops from backend API:", err);
-      } finally {
-        if (isMounted && !silent) setIsShopsLoading(false);
+      } else {
+        const freshPreload = getPreloadedCustomerShops();
+        if (isMounted && Array.isArray(freshPreload) && freshPreload.length > 0) {
+          setShops(freshPreload);
+        }
+        // Silently refresh in background without hiding existing shops
+        fetchCustomerShops()
+          .then((cleanList) => {
+            if (isMounted && Array.isArray(cleanList) && cleanList.length > 0) {
+              setShops((prev) =>
+                JSON.stringify(prev) === JSON.stringify(cleanList) ? prev : cleanList
+              );
+              safeCacheJson("ql_shops", cleanList);
+            }
+          })
+          .catch(() => { });
       }
     };
 
-    loadShops(false);
+    const loadShopsSilent = async () => {
+      try {
+        const cleanList = await fetchCustomerShops();
+        if (isMounted && Array.isArray(cleanList) && cleanList.length > 0) {
+          setShops((prev) =>
+            JSON.stringify(prev) === JSON.stringify(cleanList) ? prev : cleanList
+          );
+          safeCacheJson("ql_shops", cleanList);
+        }
+      } catch {
+        // Keep current shops on transient failure
+      }
+    };
+
+    initPreloadAndSync();
     const syncShops = () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      loadShops(true);
+      const loc = userLocationRef.current;
+      if (
+        loc &&
+        Number.isFinite(Number(loc.lat)) &&
+        Number.isFinite(Number(loc.lng))
+      ) {
+        fetchNearbyShops({
+          latitude: loc.lat,
+          longitude: loc.lng,
+          limit: 50,
+        })
+          .then((nearbyList) => {
+            if (isMounted && Array.isArray(nearbyList) && nearbyList.length > 0) {
+              setShops((prev) =>
+                JSON.stringify(prev) === JSON.stringify(nearbyList) ? prev : nearbyList
+              );
+              safeCacheJson("ql_shops", nearbyList);
+            } else {
+              loadShopsSilent();
+            }
+          })
+          .catch(() => loadShopsSilent());
+      } else {
+        loadShopsSilent();
+      }
     };
-    const timerId = setInterval(syncShops, 15000);
-    window.addEventListener("focus", syncShops);
+    const timerId = setInterval(syncShops, 20000);
     document.addEventListener("visibilitychange", syncShops);
     return () => {
       isMounted = false;
       clearInterval(timerId);
-      window.removeEventListener("focus", syncShops);
       document.removeEventListener("visibilitychange", syncShops);
     };
   }, []);
 
-  // Modals State
-  const [bookModalOpen, setBookModalOpen] = useState(false);
-  const [modalShop, setModalShop] = useState(null);
-  const [modalService, setModalService] = useState("");
-  const [modalServiceId, setModalServiceId] = useState(null);
-  const [modalServicesList, setModalServicesList] = useState([]);
-  const [modalCounter, setModalCounter] = useState("");
-  const [modalQueueInfo, setModalQueueInfo] = useState(null);
-  const [isBookingSubmitting, setIsBookingSubmitting] = useState(false);
+  // Immediately fetch nearest shops from GET /shops/nearby whenever customer lat/lng is available
+  useEffect(() => {
+    const lat = userLocation?.lat;
+    const lng = userLocation?.lng;
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return undefined;
 
+    let active = true;
+    fetchNearbyShops({ latitude: lat, longitude: lng, limit: 50 })
+      .then((nearbyList) => {
+        if (!active || !Array.isArray(nearbyList) || nearbyList.length === 0) return;
+        setShops((prev) =>
+          JSON.stringify(prev) === JSON.stringify(nearbyList) ? prev : nearbyList
+        );
+        setShopsReady(true);
+        setIsShopsLoading(false);
+        safeCacheJson("ql_shops", nearbyList);
+      })
+      .catch(() => { });
+
+    return () => {
+      active = false;
+    };
+  }, [userLocation?.lat, userLocation?.lng]);
+
+  // Modals State
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelTargetToken, setCancelTargetToken] = useState(null);
   const [isCancellingToken, setIsCancellingToken] = useState(false);
-  const [detailShop, setDetailShop] = useState(null);
 
   const handleLogout = () => {
     clearCustomerSession();
@@ -264,7 +361,6 @@ export function CustomerHome() {
     setSelectedLocation("Select Location");
     setProfileDropdownOpen(false);
     setProfileModalOpen(false);
-    setBookModalOpen(false);
     setQrModalOpen(false);
     setCancelModalOpen(false);
     setCropModalOpen(false);
@@ -314,6 +410,9 @@ export function CustomerHome() {
       };
     }
 
+    const isPendingCounter = (c) =>
+      !c || c === "Auto-allocates with staff" || c === "Any Counter" || c === "Any Available Counter";
+
     const syncFromDatabase = async () => {
       const [profileRes, bookingsRes] = await Promise.all([
         fetchCustomerProfileFromApi(),
@@ -329,8 +428,20 @@ export function CustomerHome() {
       }
 
       if (bookingsRes.supported) {
+        const nextActive = bookingsRes.activeToken;
+        setActiveToken((prev) => {
+          if (
+            prev &&
+            nextActive &&
+            String(prev.id) === String(nextActive.id) &&
+            isPendingCounter(prev.counter) &&
+            !isPendingCounter(nextActive.counter)
+          ) {
+            showToast(`Counter allocated: ${nextActive.counter} for Token ${nextActive.tokenNumber}!`, "success");
+          }
+          return nextActive;
+        });
         setTokenHistory(bookingsRes.history);
-        setActiveToken(bookingsRes.activeToken);
         localStorage.setItem("customer_token_history", JSON.stringify(bookingsRes.history));
       }
     };
@@ -341,12 +452,10 @@ export function CustomerHome() {
       syncFromDatabase();
     };
     const timerId = setInterval(syncVisible, 10000);
-    window.addEventListener("focus", syncVisible);
     document.addEventListener("visibilitychange", syncVisible);
     return () => {
       active = false;
       clearInterval(timerId);
-      window.removeEventListener("focus", syncVisible);
       document.removeEventListener("visibilitychange", syncVisible);
     };
   }, []);
@@ -488,6 +597,7 @@ export function CustomerHome() {
 
   const handleSelectLocation = async (loc) => {
     setLocationDropdownOpen(false);
+    setVisibleCount(HOME_SCROLL_BATCH_SIZE);
     if (loc === "__CURRENT__") {
       const detected = await handleDetectCurrentLocation();
       if (detected) {
@@ -500,14 +610,12 @@ export function CustomerHome() {
       setShowShopsMap(true);
       return;
     }
-    setSelectedLocation(loc === "All Locations" ? "Select Location" : loc);
-  };
-
-  const scrollToSearch = () => {
-    if (searchInputRef.current) {
-      searchInputRef.current.focus();
-      searchInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (loc === "All Locations") {
+      handleClearLocation();
+      setSelectedLocation("All Locations");
+      return;
     }
+    setSelectedLocation(loc);
   };
 
   const scrollToHowItWorks = () => {
@@ -517,6 +625,36 @@ export function CustomerHome() {
     }
   };
 
+  const scrollToAbout = () => {
+    setActiveTab("about");
+    if (aboutRef.current) {
+      aboutRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
+  const scrollToContact = () => {
+    setActiveTab("contact");
+    if (contactRef.current) {
+      contactRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
+  const handleContactSubmit = (e) => {
+    e.preventDefault();
+    if (!contactForm.name.trim() || !contactForm.email.trim() || !contactForm.message.trim()) {
+      showToast("Please fill in your name, email, and message.", "error");
+      return;
+    }
+    setContactSent(true);
+    showToast("Thanks for reaching out! Our team will respond shortly.");
+    setContactForm({
+      name: "",
+      email: "",
+      topic: "General Support",
+      message: "",
+    });
+  };
+
   const scrollToShops = () => {
     setActiveTab("find-shop");
     if (shopsSectionRef.current) {
@@ -524,115 +662,27 @@ export function CustomerHome() {
     }
   };
 
-  const openBookModalForShop = (shop) => {
-    if (!currentUser) {
-      showToast("Please log in first to book a token.", "info");
-      navigate("/login");
-      return;
+  const goToSearchPage = () => {
+    const params = new URLSearchParams();
+    if (searchKeyword.trim()) params.set("q", searchKeyword.trim());
+    if (
+      selectedLocation &&
+      selectedLocation !== "Select Location" &&
+      selectedLocation !== "All Locations"
+    ) {
+      params.set("location", selectedLocation);
     }
+    const qs = params.toString();
+    navigate(qs ? `/search?${qs}` : "/search");
+  };
+
+  const openBookModalForShop = (shop) => {
     const target = shop || shops[0];
     if (!target) {
       showToast("No shop available to book.", "error");
       return;
     }
-    setModalShop(target);
-    setModalService(target.services?.[0] || "General Service");
-    setModalServiceId(target.serviceId ?? null);
-    setModalServicesList([]);
-    setModalCounter(target.counters?.[0] || "Counter #01");
-    setModalQueueInfo({
-      waitingCount: Number(target.waitingCount ?? 0),
-      currentServing: target.currentToken || "--",
-      estWaitMins: Number(String(target.avgWaitTime || "").replace(/\D+/g, "")) || null,
-    });
-    setBookModalOpen(true);
-  };
-
-  useEffect(() => {
-    if (!bookModalOpen || !modalShop?.id) return;
-    let active = true;
-    fetchShopServiceDetails(modalShop.id, { fresh: true }).then((detail) => {
-      if (!active || !detail) return;
-      if (detail.queue) {
-        setModalQueueInfo(detail.queue);
-      }
-      if (Array.isArray(detail.services) && detail.services.length > 0) {
-        setModalServicesList(detail.services);
-        setModalService(detail.services[0].name);
-        setModalServiceId(detail.services[0].id);
-      } else if (detail.serviceId !== null) {
-        setModalServiceId(detail.serviceId);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [bookModalOpen, modalShop?.id]);
-
-  const handleConfirmBookingSubmit = async (e) => {
-    e.preventDefault();
-    const targetShop = modalShop || shops[0];
-    if (!targetShop) {
-      showToast("Cannot book token without an active shop.", "error");
-      return;
-    }
-
-    setIsBookingSubmitting(true);
-    try {
-      const result = await bookCustomerTokenInApi({
-        shop: targetShop,
-        serviceId: modalServiceId,
-        service: modalService || targetShop.services?.[0] || "General Service",
-      });
-
-      if (!result.supported) {
-        setBookModalOpen(false);
-        showToast("Online booking API is not enabled on the server for this shop yet.", "info");
-        return;
-      }
-
-      if (result.token) {
-        const aheadFallback = Number(modalQueueInfo?.waitingCount ?? targetShop.waitingCount ?? 0);
-        const booked = {
-          ...result.token,
-          shopAddress: targetShop.location || result.token.shopAddress,
-          counter: modalCounter || result.token.counter,
-          peopleAhead:
-            result.token.peopleAhead && result.token.peopleAhead > 0
-              ? result.token.peopleAhead
-              : aheadFallback,
-          currentServing:
-            result.token.currentServing && result.token.currentServing !== "--"
-              ? result.token.currentServing
-              : modalQueueInfo?.currentServing || targetShop.currentToken || "--",
-          estWaitMins:
-            result.token.estWaitMins ?? modalQueueInfo?.estWaitMins ?? null,
-        };
-        setActiveToken(booked);
-        setTokenHistory((prev) => [booked, ...prev]);
-        setQrModalOpen(true);
-      }
-
-      setBookModalOpen(false);
-      showToast(
-        `Token ${result.token?.tokenNumber || ""} booked successfully!`,
-        "success"
-      );
-
-      // Refresh full bookings list from DB if GET /users/tokens is ready
-      const refreshed = await fetchCustomerBookingsFromApi();
-      if (refreshed.supported) {
-        setTokenHistory(refreshed.history);
-        if (refreshed.activeToken) {
-          setActiveToken(refreshed.activeToken);
-        }
-        localStorage.setItem("customer_token_history", JSON.stringify(refreshed.history));
-      }
-    } catch (err) {
-      showToast(err.message || "Could not book token.", "error");
-    } finally {
-      setIsBookingSubmitting(false);
-    }
+    navigate(`/shop/${target.id}`, { state: { shop: target, scrollToBook: true } });
   };
 
   const openCancelModalFor = (targetTok = activeToken) => {
@@ -736,6 +786,16 @@ export function CustomerHome() {
     })
   );
 
+  const visibleShops = useMemo(
+    () => filteredShops.slice(0, visibleCount),
+    [filteredShops, visibleCount]
+  );
+  const hasMoreShops = visibleCount < filteredShops.length;
+
+  const handleLoadMoreShops = useCallback(() => {
+    setVisibleCount((prev) => Math.min(prev + HOME_SCROLL_BATCH_SIZE, filteredShops.length));
+  }, [filteredShops.length]);
+
   const rawName = currentUser
     ? currentUser.fullname ||
     currentUser.full_name ||
@@ -749,6 +809,27 @@ export function CustomerHome() {
   const customerFullName = currentUser ? formatName(rawName) : "Customer";
   const customerEmail = currentUser ? currentUser.email || profileData.email || "" : "";
   const customerInitial = (customerFullName || "Customer").charAt(0).toUpperCase();
+
+  if (!shopsReady) {
+    return (
+      <div className="ql-startup-loader" role="status" aria-live="polite">
+        <div className="ql-startup-card">
+          <svg className="ql-startup-logo" viewBox="0 0 40 40" fill="none">
+            <circle cx="20" cy="20" r="18" fill="#1665D8" />
+            <circle cx="20" cy="20" r="8.5" fill="#FFFFFF" />
+            <path d="M26 26 L36 36" stroke="#1665D8" strokeWidth="6" strokeLinecap="round" />
+          </svg>
+          <div className="ql-startup-brand">
+            Queue<span>Less</span>
+          </div>
+          <p className="ql-startup-text">Loading nearby shops &amp; live queues...</p>
+          <div className="ql-startup-bar">
+            <div className="ql-startup-bar-fill" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="ql-customer-root">
@@ -802,7 +883,7 @@ export function CustomerHome() {
                 <button
                   type="button"
                   className={`ql-nav-link ${activeTab === "find-shop" ? "active" : ""}`}
-                  onClick={scrollToShops}
+                  onClick={() => navigate("/search")}
                 >
                   Find Shop
                 </button>
@@ -820,10 +901,7 @@ export function CustomerHome() {
                 <button
                   type="button"
                   className={`ql-nav-link ${activeTab === "about" ? "active" : ""}`}
-                  onClick={() => {
-                    setActiveTab("about");
-                    alert("QueueLess is an intelligent digital queuing and token booking platform.");
-                  }}
+                  onClick={scrollToAbout}
                 >
                   About Us
                 </button>
@@ -832,10 +910,7 @@ export function CustomerHome() {
                 <button
                   type="button"
                   className={`ql-nav-link ${activeTab === "contact" ? "active" : ""}`}
-                  onClick={() => {
-                    setActiveTab("contact");
-                    alert("Need help? Reach out to support@queueless.com");
-                  }}
+                  onClick={scrollToContact}
                 >
                   Contact
                 </button>
@@ -1076,8 +1151,8 @@ export function CustomerHome() {
             <a
               className="ql-mobile-link"
               onClick={() => {
-                scrollToShops();
                 setMobileMenuOpen(false);
+                navigate("/search");
               }}
             >
               Find Shop
@@ -1090,6 +1165,24 @@ export function CustomerHome() {
               }}
             >
               How It Works
+            </a>
+            <a
+              className="ql-mobile-link"
+              onClick={() => {
+                scrollToAbout();
+                setMobileMenuOpen(false);
+              }}
+            >
+              About Us
+            </a>
+            <a
+              className="ql-mobile-link"
+              onClick={() => {
+                scrollToContact();
+                setMobileMenuOpen(false);
+              }}
+            >
+              Contact
             </a>
             {currentUser && (
               <a
@@ -1152,11 +1245,11 @@ export function CustomerHome() {
             <h1 className="ql-hero-title">
               Book Your Token<br />
               Online &amp; Skip<br />
-              the Queue.
+              the Waiting Line.
             </h1>
             <p className="ql-hero-subtitle">
-              Find your favorite shop, book a token in seconds,<br />
-              and track your turn in real time.
+              Check how busy a shop is before leaving home,<br />
+              book your turn in seconds, and arrive right on time.
             </p>
 
             <div className="ql-hero-btn-group">
@@ -1281,7 +1374,10 @@ export function CustomerHome() {
           <div className="ql-search-divider" />
 
           {/* Search Input Box */}
-          <div className="ql-search-input-box">
+          <div
+            className="ql-search-input-box"
+            onClick={goToSearchPage}
+          >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" />
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
@@ -1292,15 +1388,28 @@ export function CustomerHome() {
               ref={searchInputRef}
               type="text"
               className="ql-search-input-field"
-              placeholder="Search shop, service or category (e.g., Salon, Clinic, Bank)"
+              placeholder="Search shop, service, or pincode..."
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
+              onClick={(e) => {
+                e.stopPropagation();
+                goToSearchPage();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  goToSearchPage();
+                }
+              }}
             />
             {searchKeyword && (
               <button
                 type="button"
                 className="ql-search-clear-btn"
-                onClick={() => setSearchKeyword("")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSearchKeyword("");
+                }}
                 title="Clear search"
               >
                 ✕
@@ -1312,7 +1421,7 @@ export function CustomerHome() {
           <button
             type="button"
             className="ql-search-btn"
-            onClick={scrollToShops}
+            onClick={goToSearchPage}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="11" cy="11" r="8" />
@@ -1395,18 +1504,20 @@ export function CustomerHome() {
       )}
 
       {/* ── 6. HOW IT WORKS SECTION ───────────────────────────────────── */}
-      <section className="ql-how-section" ref={howItWorksRef}>
+      <section className="ql-how-section" ref={howItWorksRef} id="how-it-works">
         <div className="ql-how-container">
           <div className="ql-section-header-center">
-            <h2 className="ql-section-title">How It Works?</h2>
+            <span className="ql-section-eyebrow">HOW IT WORKS</span>
+            <h2 className="ql-section-title">3 Easy Steps — No Waiting in Line</h2>
             <p className="ql-section-subtitle">
-              Book, track, and get served — all in a few simple steps.
+              Check the line on your phone, book your number, and walk in only when your turn is near.
             </p>
           </div>
 
           <div className="ql-steps-grid">
             {/* Step 1 */}
             <div className="ql-step-card">
+              <div className="ql-step-badge">Step 01</div>
               <div className="ql-step-icon-wrapper">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1665D8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
@@ -1415,9 +1526,9 @@ export function CustomerHome() {
                   <path d="M13 11v2" />
                 </svg>
               </div>
-              <h3 className="ql-step-title">Book Token</h3>
+              <h3 className="ql-step-title">Pick a Shop &amp; Book</h3>
               <p className="ql-step-desc">
-                Choose a shop and book your token online instantly.
+                Choose a nearby clinic, salon, bank, or store by name, area, or map and book your token in one click.
               </p>
             </div>
 
@@ -1431,15 +1542,16 @@ export function CustomerHome() {
 
             {/* Step 2 */}
             <div className="ql-step-card">
+              <div className="ql-step-badge">Step 02</div>
               <div className="ql-step-icon-wrapper">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1665D8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                 </svg>
               </div>
-              <h3 className="ql-step-title">Track Turn</h3>
+              <h3 className="ql-step-title">Watch Your Turn Live</h3>
               <p className="ql-step-desc">
-                Get real-time updates and notifications on your queue.
+                See which number is being served and how many people are ahead of you while you wait comfortably at home.
               </p>
             </div>
 
@@ -1453,6 +1565,7 @@ export function CustomerHome() {
 
             {/* Step 3 */}
             <div className="ql-step-card">
+              <div className="ql-step-badge">Step 03</div>
               <div className="ql-step-icon-wrapper">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1665D8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="10" />
@@ -1460,10 +1573,41 @@ export function CustomerHome() {
                   <line x1="12" y1="16" x2="12" y2="8" />
                 </svg>
               </div>
-              <h3 className="ql-step-title">Get Served</h3>
+              <h3 className="ql-step-title">Walk In &amp; Get Served</h3>
               <p className="ql-step-desc">
-                Visit the shop right at your turn and get served quickly.
+                Reach the shop right before your number comes up, show your QR pass on your phone, and get served fast.
               </p>
+            </div>
+          </div>
+
+          <div className="ql-how-highlights">
+            <div className="ql-how-highlight-item">
+              <span>⚡</span>
+              <div>
+                <strong>Instant Token</strong>
+                <span>Get your token number &amp; QR pass right away</span>
+              </div>
+            </div>
+            <div className="ql-how-highlight-item">
+              <span>📍</span>
+              <div>
+                <strong>Nearby Shops &amp; Map</strong>
+                <span>See distance, open status &amp; easy directions</span>
+              </div>
+            </div>
+            <div className="ql-how-highlight-item">
+              <span>👀</span>
+              <div>
+                <strong>Live Wait Time</strong>
+                <span>Know how many people are ahead before leaving</span>
+              </div>
+            </div>
+            <div className="ql-how-highlight-item">
+              <span>✕</span>
+              <div>
+                <strong>Easy Cancel</strong>
+                <span>Plans changed? Cancel your token in one tap</span>
+              </div>
             </div>
           </div>
         </div>
@@ -1473,9 +1617,9 @@ export function CustomerHome() {
       <section className="ql-shops-section" ref={shopsSectionRef} id="shops-section">
         <div className="ql-shops-container">
           <div className="ql-section-header-center">
-            <h2 className="ql-section-title">Popular Shops &amp; Live Queues</h2>
+            <h2 className="ql-section-title">Open Shops &amp; Live Queues</h2>
             <p className="ql-section-subtitle">
-              Check real-time counter status and reserve your spot before stepping out.
+              See how many people are waiting right now and book your turn before you leave home.
             </p>
           </div>
 
@@ -1486,7 +1630,10 @@ export function CustomerHome() {
                 key={cat.id}
                 type="button"
                 className={`ql-cat-chip ${activeCategory === cat.id ? "active" : ""}`}
-                onClick={() => setActiveCategory(cat.id)}
+                onClick={() => {
+                  setVisibleCount(HOME_SCROLL_BATCH_SIZE);
+                  setActiveCategory(cat.id);
+                }}
               >
                 {cat.label}
               </button>
@@ -1511,6 +1658,7 @@ export function CustomerHome() {
                   type="button"
                   className="cst-loc-chip-clear"
                   onClick={() => {
+                    setVisibleCount(HOME_SCROLL_BATCH_SIZE);
                     handleClearLocation();
                     if (selectedLocation === "Near Me" || selectedLocation.startsWith("Near ")) {
                       setSelectedLocation("Select Location");
@@ -1548,6 +1696,14 @@ export function CustomerHome() {
               onClick={() => setShowShopsMap(true)}
             >
               🗺️ View Shops on Map
+            </button>
+            <button
+              type="button"
+              className="cst-map-btn cst-map-btn-primary"
+              style={{ height: "34px", fontSize: "12.5px", borderRadius: "999px" }}
+              onClick={goToSearchPage}
+            >
+              🔍 Open Search Page →
             </button>
           </div>
 
@@ -1665,97 +1821,320 @@ export function CustomerHome() {
               </p>
             </div>
           ) : (
-            <div key="shops-grid" className="ql-shops-grid">
-              {filteredShops.map((shop, idx) => {
-                const distKm = getShopDistanceKm(userLocation, shop);
-                const distLabel = formatDistanceLabel(distKm);
-                return (
-                  <div
-                    key={shop.id ?? `shop-${idx}`}
-                    className="ql-shop-card"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => setDetailShop(shop)}
-                  >
-                    <div className="ql-shop-card-head">
-                      <div className="ql-shop-badge-and-name">
-                        <ShopAvatar shop={shop} className="ql-shop-avatar-icon" />
-                        <div>
-                          <h3 className="ql-shop-name">{shop.name}</h3>
-                          <span className="ql-shop-category">{shop.categoryLabel}</span>
+            <div key="shops-grid-wrap">
+              <div key="shops-grid" className="ql-shops-grid">
+                {visibleShops.map((shop, idx) => {
+                  const distKm = shop.distanceKm ?? getShopDistanceKm(userLocation, shop);
+                  const distLabel = formatDistanceLabel(distKm);
+                  return (
+                    <div
+                      key={shop.id ?? `shop-${idx}`}
+                      className="ql-shop-card"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => navigate(`/shop/${shop.id}`, { state: { shop } })}
+                    >
+                      <div className="ql-shop-card-head">
+                        <div className="ql-shop-badge-and-name">
+                          <ShopAvatar shop={shop} className="ql-shop-avatar-icon" />
+                          <div>
+                            <h3 className="ql-shop-name">{shop.name}</h3>
+                            <span className="ql-shop-category">{shop.categoryLabel}</span>
+                          </div>
                         </div>
-                      </div>
-                      <span className={`ql-shop-status-badge ${shop.status}`}>
-                        <span>●</span> <span>{shop.statusLabel}</span>
-                      </span>
-                    </div>
-
-                    <div className="ql-shop-card-body">
-                      <div className="ql-shop-location">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                          <circle cx="12" cy="10" r="3" />
-                        </svg>
-                        <span>{shop.location}</span>
-                        {distLabel && (
-                          <span
-                            style={{
-                              marginLeft: "auto",
-                              fontSize: "11.5px",
-                              fontWeight: 700,
-                              color: "#1665d8",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {distLabel}
-                          </span>
-                        )}
+                        <span className={`ql-shop-status-badge ${shop.status}`}>
+                          <span>●</span> <span>{shop.statusLabel}</span>
+                        </span>
                       </div>
 
-                      <div className="ql-shop-queue-metrics">
-                        <div className="ql-metric-box">
-                          <span className="ql-metric-label">Now Serving</span>
-                          <span className="ql-metric-value" style={{ color: "#1665d8" }}>
-                            {shop.currentServing}
-                          </span>
+                      <div className="ql-shop-card-body">
+                        <div className="ql-shop-location">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                            <circle cx="12" cy="10" r="3" />
+                          </svg>
+                          <span>{shop.location}</span>
+                          {distLabel && (
+                            <span
+                              style={{
+                                marginLeft: "auto",
+                                fontSize: "11.5px",
+                                fontWeight: 700,
+                                color: "#1665d8",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {distLabel}
+                            </span>
+                          )}
                         </div>
-                        <div className="ql-metric-box">
-                          <span className="ql-metric-label">In Line</span>
-                          <span className="ql-metric-value">{shop.peopleInQueue}</span>
-                        </div>
-                        <div className="ql-metric-box">
-                          <span className="ql-metric-label">Est. Wait</span>
-                          <span className="ql-metric-value" style={{ color: "#059669" }}>
-                            {shop.estWait}
-                          </span>
+
+                        <div className="ql-shop-queue-metrics">
+                          <div className="ql-metric-box">
+                            <span className="ql-metric-label">Now Serving</span>
+                            <span className="ql-metric-value" style={{ color: "#1665d8" }}>
+                              {shop.currentServing}
+                            </span>
+                          </div>
+                          <div className="ql-metric-box">
+                            <span className="ql-metric-label">In Line</span>
+                            <span className="ql-metric-value">{shop.peopleInQueue}</span>
+                          </div>
+                          <div className="ql-metric-box">
+                            <span className="ql-metric-label">Est. Wait</span>
+                            <span className="ql-metric-value" style={{ color: "#059669" }}>
+                              {shop.estWait}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="ql-shop-card-footer">
-                      <button
-                        type="button"
-                        className="ql-btn-book-token"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openBookModalForShop(shop);
-                        }}
-                      >
-                        <span>Book Token</span>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="5" y1="12" x2="19" y2="12" />
-                          <polyline points="12 5 19 12 12 19" />
-                        </svg>
-                      </button>
+                      <div className="ql-shop-card-footer">
+                        <button
+                          type="button"
+                          className="ql-btn-book-token"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openBookModalForShop(shop);
+                          }}
+                        >
+                          <span>Book Token</span>
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <line x1="5" y1="12" x2="19" y2="12" />
+                            <polyline points="12 5 19 12 12 19" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              <InfiniteScrollSentinel
+                hasMore={hasMoreShops}
+                isLoadingMore={false}
+                onLoadMore={handleLoadMoreShops}
+                loadedCount={visibleShops.length}
+                batchSize={HOME_SCROLL_BATCH_SIZE}
+              />
+
+              <InfiniteScrollFooter
+                loadedCount={visibleShops.length}
+                totalCount={filteredShops.length}
+                hasMore={hasMoreShops}
+                isLoadingMore={false}
+                onLoadMore={handleLoadMoreShops}
+                itemLabel="shops"
+                className="ql-home-infinite-footer"
+                batchSize={HOME_SCROLL_BATCH_SIZE}
+              />
             </div>
           )}
         </div>
       </section>
 
-      {/* ── 8. FOOTER ─────────────────────────────────────────────────── */}
+      {/* ── 8. ABOUT QUEUELESS SECTION ────────────────────────────────── */}
+      <section className="ql-about-section" ref={aboutRef} id="about-us">
+        <div className="ql-about-container">
+          <div className="ql-about-grid">
+            <div className="ql-about-copy">
+              <span className="ql-section-eyebrow">ABOUT QUEUELESS</span>
+              <h2 className="ql-section-title ql-about-title">
+                Save Your Time — Never Stand in Long Lines Again
+              </h2>
+              <p className="ql-about-lead">
+                Waiting in crowded lines at doctor clinics, salons, banks, or repair shops wastes hours of your day. QueueLess lets you join the line right from your phone.
+              </p>
+              <p className="ql-about-body">
+                Before you leave home, check which shops are open near you, see how many people are already waiting, and book your token number online. Reach the shop just when your turn is close, show your phone pass, and get served smoothly.
+              </p>
+
+              <div className="ql-about-actions">
+                <button
+                  type="button"
+                  className="ql-btn-signup"
+                  onClick={() => navigate("/search")}
+                >
+                  Find Shops Near You →
+                </button>
+                <button
+                  type="button"
+                  className="ql-btn-login"
+                  onClick={scrollToContact}
+                >
+                  Contact Us
+                </button>
+              </div>
+            </div>
+
+            <div className="ql-about-cards">
+              <div className="ql-about-feature-card">
+                <div className="ql-about-feature-icon">⏱️</div>
+                <h3>Know the Wait Before Leaving</h3>
+                <p>
+                  See the current serving token, people ahead of you, and wait time from anywhere.
+                </p>
+              </div>
+
+              <div className="ql-about-feature-card">
+                <div className="ql-about-feature-icon">🗺️</div>
+                <h3>Find Open Shops on the Map</h3>
+                <p>
+                  Use your location to see nearby shops, how far they are, and get map directions.
+                </p>
+              </div>
+
+              <div className="ql-about-feature-card">
+                <div className="ql-about-feature-icon">📱</div>
+                <h3>Easy Phone QR Pass</h3>
+                <p>
+                  No paper slips to lose — just show the QR pass on your screen when you arrive.
+                </p>
+              </div>
+
+              <div className="ql-about-feature-card">
+                <div className="ql-about-feature-icon">🏪</div>
+                <h3>Made for Everyday Places</h3>
+                <p>
+                  Works smoothly for clinics, salons, banks, cafés, and local service centers.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── 9. CONTACT & SUPPORT SECTION ──────────────────────────────── */}
+      <section className="ql-contact-section" ref={contactRef} id="contact-us">
+        <div className="ql-contact-container">
+          <div className="ql-contact-grid">
+            <div className="ql-contact-info">
+              <span className="ql-section-eyebrow">NEED HELP?</span>
+              <h2 className="ql-section-title ql-about-title">
+                We’re Always Ready to Help You
+              </h2>
+              <p className="ql-about-lead">
+                Need help with your booked token, have a suggestion, or want to add your shop to QueueLess? Write to us anytime — we are happy to help.
+              </p>
+
+              <div className="ql-contact-channels">
+                <div className="ql-contact-channel-card">
+                  <div className="ql-contact-channel-icon">✉️</div>
+                  <div>
+                    <div className="ql-contact-channel-label">Customer Help Email</div>
+                    <a href="mailto:support@queueless.com" className="ql-contact-channel-value">
+                      support@queueless.com
+                    </a>
+                  </div>
+                </div>
+
+                <div className="ql-contact-channel-card">
+                  <div className="ql-contact-channel-icon">🤝</div>
+                  <div>
+                    <div className="ql-contact-channel-label">Add Your Shop</div>
+                    <a href="mailto:partners@queueless.com" className="ql-contact-channel-value">
+                      partners@queueless.com
+                    </a>
+                  </div>
+                </div>
+
+                <div className="ql-contact-channel-card">
+                  <div className="ql-contact-channel-icon">🕒</div>
+                  <div>
+                    <div className="ql-contact-channel-label">Available Hours</div>
+                    <span className="ql-contact-channel-value">
+                      Monday – Saturday, 9:00 AM – 8:00 PM
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="ql-contact-form-card">
+              <h3 className="ql-contact-form-title">Send Us a Message</h3>
+              <p className="ql-contact-form-sub">
+                Fill in the quick form below and our team will reply soon.
+              </p>
+
+              {contactSent && (
+                <div className="ql-contact-success">
+                  ✓ Thank you! We received your message and will reply soon.
+                </div>
+              )}
+
+              <form onSubmit={handleContactSubmit} className="ql-contact-form">
+                <div className="ql-contact-form-row">
+                  <div className="ql-contact-field">
+                    <label htmlFor="ql-contact-name">Your Name</label>
+                    <input
+                      id="ql-contact-name"
+                      type="text"
+                      placeholder="Enter your name"
+                      value={contactForm.name}
+                      onChange={(e) => {
+                        setContactSent(false);
+                        setContactForm({ ...contactForm, name: e.target.value });
+                      }}
+                      required
+                    />
+                  </div>
+                  <div className="ql-contact-field">
+                    <label htmlFor="ql-contact-email">Email Address</label>
+                    <input
+                      id="ql-contact-email"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={contactForm.email}
+                      onChange={(e) => {
+                        setContactSent(false);
+                        setContactForm({ ...contactForm, email: e.target.value });
+                      }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="ql-contact-field">
+                  <label htmlFor="ql-contact-topic">Topic</label>
+                  <select
+                    id="ql-contact-topic"
+                    value={contactForm.topic}
+                    onChange={(e) => {
+                      setContactSent(false);
+                      setContactForm({ ...contactForm, topic: e.target.value });
+                    }}
+                  >
+                    <option value="General Support">General Customer Support</option>
+                    <option value="Token Booking Help">Token Booking / Queue Issue</option>
+                    <option value="List My Shop">Register My Shop on QueueLess</option>
+                    <option value="Feedback">Feedback &amp; Suggestions</option>
+                  </select>
+                </div>
+
+                <div className="ql-contact-field">
+                  <label htmlFor="ql-contact-message">Message</label>
+                  <textarea
+                    id="ql-contact-message"
+                    rows={4}
+                    placeholder="Write your question, feedback, or shop details..."
+                    value={contactForm.message}
+                    onChange={(e) => {
+                      setContactSent(false);
+                      setContactForm({ ...contactForm, message: e.target.value });
+                    }}
+                    required
+                  />
+                </div>
+
+                <button type="submit" className="ql-btn-book-token ql-contact-submit-btn">
+                  <span>Send Message →</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── 10. FOOTER ────────────────────────────────────────────────── */}
       <footer className="ql-customer-footer">
         <div className="ql-footer-container">
           <div className="ql-footer-top">
@@ -1772,8 +2151,8 @@ export function CustomerHome() {
               <span onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Home</span>
               <span onClick={scrollToShops}>Find Shop</span>
               <span onClick={scrollToHowItWorks}>How It Works</span>
-              <span onClick={() => alert("Privacy policy: your data is encrypted and secure.")}>Privacy</span>
-              <span onClick={() => alert("Terms of service: QueueLess terms 2026.")}>Terms</span>
+              <span onClick={scrollToAbout}>About Us</span>
+              <span onClick={scrollToContact}>Contact</span>
             </div>
           </div>
 
@@ -1784,134 +2163,7 @@ export function CustomerHome() {
         </div>
       </footer>
 
-      {/* ── MODALS (BOOK TOKEN, QR PASS, CANCEL) ──────────────────────── */}
-      {bookModalOpen && (
-        <div className="ql-modal-backdrop" onClick={() => setBookModalOpen(false)}>
-          <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ql-modal-header">
-              <h3 className="ql-modal-title">Book Queue Token</h3>
-              <button
-                type="button"
-                className="ql-modal-close-btn"
-                onClick={() => setBookModalOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmBookingSubmit}>
-              <div className="ql-modal-body">
-                <div>
-                  <label className="ql-panel-section-title">Selected Shop</label>
-                  <select
-                    className="ql-shop-select-box"
-                    value={modalShop?.id || ""}
-                    onChange={(e) => {
-                      const sh = shops.find((item) => item.id === Number(e.target.value));
-                      if (sh) {
-                        setModalShop(sh);
-                        setModalService(sh.services?.[0] || "General Service");
-                        setModalServiceId(sh.serviceId ?? null);
-                        setModalServicesList([]);
-                        setModalCounter(sh.counters?.[0] || "Counter #01");
-                      }
-                    }}
-                  >
-                    {shops.map((s, idx) => (
-                      <option key={s.id ?? `shop-opt-${idx}`} value={s.id}>
-                        {s.icon} {s.name} ({s.categoryLabel})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Live Queue Snapshot (No Time Slots — Instant Live Token) */}
-                <div
-                  style={{
-                    background: "#eff6ff",
-                    border: "1px solid #bfdbfe",
-                    borderRadius: "10px",
-                    padding: "12px 14px",
-                  }}
-                >
-                  <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase", marginBottom: "8px" }}>
-                    Live Queue Status (Instant Token)
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", textAlign: "center" }}>
-                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
-                      <div style={{ fontSize: "11px", color: "#64748b" }}>Now Serving</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#0f172a" }}>
-                        {modalQueueInfo?.currentServing || "--"}
-                      </div>
-                    </div>
-                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
-                      <div style={{ fontSize: "11px", color: "#64748b" }}>People Ahead</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#2563eb" }}>
-                        {modalQueueInfo?.waitingCount ?? modalShop?.waitingCount ?? 0}
-                      </div>
-                    </div>
-                    <div style={{ background: "#ffffff", borderRadius: "8px", padding: "8px" }}>
-                      <div style={{ fontSize: "11px", color: "#64748b" }}>Est. Wait</div>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#059669" }}>
-                        {modalQueueInfo?.estWaitMins ? `~${modalQueueInfo.estWaitMins}m` : modalShop?.avgWaitTime || "--"}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <div>
-                    <label className="ql-panel-section-title">Service Type</label>
-                    <select
-                      className="ql-shop-select-box"
-                      value={modalService}
-                      onChange={(e) => {
-                        const nextName = e.target.value;
-                        setModalService(nextName);
-                        const found = modalServicesList.find((s) => s.name === nextName);
-                        setModalServiceId(found ? found.id : modalShop?.serviceId ?? null);
-                      }}
-                    >
-                      {(modalServicesList.length > 0
-                        ? modalServicesList.map((s) => s.name)
-                        : modalShop?.services || ["General Service"]
-                      ).map((srv) => (
-                        <option key={srv} value={srv}>{srv}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="ql-panel-section-title">Counter</label>
-                    <select
-                      className="ql-shop-select-box"
-                      value={modalCounter}
-                      onChange={(e) => setModalCounter(e.target.value)}
-                    >
-                      {modalShop?.counters?.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="ql-modal-footer">
-                <button
-                  type="button"
-                  className="ql-btn-modal-cancel"
-                  onClick={() => setBookModalOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="ql-btn-modal-submit" disabled={isBookingSubmitting}>
-                  {isBookingSubmitting ? "Generating Token..." : "Confirm & Generate Token"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
+      {/* ── MODALS (QR PASS, CANCEL) ──────────────────────── */}
       {/* QR Pass Modal */}
       {qrModalOpen && activeToken && (
         <div className="ql-modal-backdrop" onClick={() => setQrModalOpen(false)}>
@@ -1974,8 +2226,8 @@ export function CustomerHome() {
                       {activeToken.estWait && activeToken.estWait !== "--"
                         ? activeToken.estWait
                         : activeToken.estWaitMins
-                        ? `~${activeToken.estWaitMins} mins`
-                        : "--"}
+                          ? `~${activeToken.estWaitMins} mins`
+                          : "--"}
                     </div>
                   </div>
                   <div>
@@ -2022,60 +2274,60 @@ export function CustomerHome() {
       {cancelModalOpen && (cancelTargetToken || activeToken) && (() => {
         const targetTok = cancelTargetToken || activeToken;
         return (
-        <div className="ql-modal-backdrop" onClick={() => !isCancellingToken && setCancelModalOpen(false)}>
-          <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="ql-modal-header">
-              <h3 className="ql-modal-title">Cancel Queue Token</h3>
-              <button
-                type="button"
-                className="ql-modal-close-btn"
-                disabled={isCancellingToken}
-                onClick={() => setCancelModalOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
+          <div className="ql-modal-backdrop" onClick={() => !isCancellingToken && setCancelModalOpen(false)}>
+            <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="ql-modal-header">
+                <h3 className="ql-modal-title">Cancel Queue Token</h3>
+                <button
+                  type="button"
+                  className="ql-modal-close-btn"
+                  disabled={isCancellingToken}
+                  onClick={() => setCancelModalOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
 
-            <div className="ql-modal-body">
-              <p style={{ margin: "0 0 12px", fontSize: "14px", color: "#0f172a" }}>
-                Are you sure you want to cancel token <strong>{targetTok.tokenNumber}</strong> for{" "}
-                <strong>{targetTok.shopName}</strong>?
-              </p>
-              <div
-                style={{
-                  padding: "12px",
-                  borderRadius: "10px",
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  fontSize: "12.5px",
-                  color: "#dc2626",
-                }}
-              >
-                ⚠️ Your spot in the live queue will be forfeited and assigned to the next customer.
+              <div className="ql-modal-body">
+                <p style={{ margin: "0 0 12px", fontSize: "14px", color: "#0f172a" }}>
+                  Are you sure you want to cancel token <strong>{targetTok.tokenNumber}</strong> for{" "}
+                  <strong>{targetTok.shopName}</strong>?
+                </p>
+                <div
+                  style={{
+                    padding: "12px",
+                    borderRadius: "10px",
+                    background: "#fef2f2",
+                    border: "1px solid #fecaca",
+                    fontSize: "12.5px",
+                    color: "#dc2626",
+                  }}
+                >
+                  ⚠️ Your spot in the live queue will be forfeited and assigned to the next customer.
+                </div>
+              </div>
+
+              <div className="ql-modal-footer">
+                <button
+                  type="button"
+                  className="ql-btn-modal-cancel"
+                  disabled={isCancellingToken}
+                  onClick={() => setCancelModalOpen(false)}
+                >
+                  Keep Token
+                </button>
+                <button
+                  type="button"
+                  className="ql-btn-modal-submit"
+                  style={{ background: "#ef4444" }}
+                  disabled={isCancellingToken}
+                  onClick={handleCancelActiveToken}
+                >
+                  {isCancellingToken ? "Cancelling..." : "Yes, Cancel Token"}
+                </button>
               </div>
             </div>
-
-            <div className="ql-modal-footer">
-              <button
-                type="button"
-                className="ql-btn-modal-cancel"
-                disabled={isCancellingToken}
-                onClick={() => setCancelModalOpen(false)}
-              >
-                Keep Token
-              </button>
-              <button
-                type="button"
-                className="ql-btn-modal-submit"
-                style={{ background: "#ef4444" }}
-                disabled={isCancellingToken}
-                onClick={handleCancelActiveToken}
-              >
-                {isCancellingToken ? "Cancelling..." : "Yes, Cancel Token"}
-              </button>
-            </div>
           </div>
-        </div>
         );
       })()}
 
@@ -2291,7 +2543,9 @@ export function CustomerHome() {
                             {activeToken.shopName}
                           </h4>
                           <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b" }}>
-                            {activeToken.counter} • Serving: <strong>{activeToken.currentServing}</strong>
+                            {activeToken.counter}
+                            {activeToken.staffName ? ` • Staff: ${activeToken.staffName}` : ""} • Serving:{" "}
+                            <strong>{activeToken.currentServing}</strong>
                           </p>
                         </div>
                       </div>
@@ -2345,44 +2599,44 @@ export function CustomerHome() {
                       const itemActive = isActiveTokenStatus(item.status);
                       const itemCancellable = itemActive && String(item.status || "").toUpperCase() !== "SERVING";
                       return (
-                      <div key={item.id} className="ql-profile-booking-card">
-                        <div className="ql-profile-booking-left">
-                          <div className="ql-profile-token-pill">{item.tokenNumber}</div>
-                          <div className="ql-profile-booking-details">
-                            <h4>{item.shopName}</h4>
-                            <p>
-                              {item.service} • {item.date}
-                            </p>
+                        <div key={item.id} className="ql-profile-booking-card">
+                          <div className="ql-profile-booking-left">
+                            <div className="ql-profile-token-pill">{item.tokenNumber}</div>
+                            <div className="ql-profile-booking-details">
+                              <h4>{item.shopName}</h4>
+                              <p>
+                                {item.service} • {item.date}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="ql-profile-booking-right">
+                            <span
+                              className={`ql-booking-status-badge ${item.status === "COMPLETED"
+                                ? "completed"
+                                : itemActive
+                                  ? "active"
+                                  : "cancelled"
+                                }`}
+                            >
+                              ● {item.status}
+                            </span>
+                            {itemCancellable ? (
+                              <button
+                                type="button"
+                                className="ql-btn-cancel-token"
+                                style={{ borderColor: "#fecaca", color: "#dc2626", padding: "4px 10px", fontSize: "11.5px" }}
+                                onClick={() => {
+                                  setProfileModalOpen(false);
+                                  openCancelModalFor(item);
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            ) : (
+                              <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
+                            )}
                           </div>
                         </div>
-                        <div className="ql-profile-booking-right">
-                          <span
-                            className={`ql-booking-status-badge ${item.status === "COMPLETED"
-                              ? "completed"
-                              : itemActive
-                                ? "active"
-                                : "cancelled"
-                              }`}
-                          >
-                            ● {item.status}
-                          </span>
-                          {itemCancellable ? (
-                            <button
-                              type="button"
-                              className="ql-btn-cancel-token"
-                              style={{ borderColor: "#fecaca", color: "#dc2626", padding: "4px 10px", fontSize: "11.5px" }}
-                              onClick={() => {
-                                setProfileModalOpen(false);
-                                openCancelModalFor(item);
-                              }}
-                            >
-                              Cancel
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
-                          )}
-                        </div>
-                      </div>
                       );
                     })
                   ) : (
@@ -2569,14 +2823,6 @@ export function CustomerHome() {
           userName={profileData.name}
         />
       )}
-
-      <ShopDetailsModal
-        isOpen={Boolean(detailShop)}
-        shop={detailShop}
-        userLocation={userLocation}
-        onClose={() => setDetailShop(null)}
-        onBookToken={(shop) => openBookModalForShop(shop)}
-      />
 
       {/* Toast Notification */}
       {toast.visible && (

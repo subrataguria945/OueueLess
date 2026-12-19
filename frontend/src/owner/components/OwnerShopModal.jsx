@@ -333,6 +333,7 @@ export function OwnerShopModal({ isOpen, onClose, editingShop, onSave }) {
                   latitude={form.latitude}
                   longitude={form.longitude}
                   onSelectLocation={handleMapPinSelect}
+                  onDetectLocation={handleDetectLocation}
                   isBusy={isLocating}
                 />
 

@@ -3,6 +3,44 @@ import { useSearchParams, Link } from "react-router";
 import { useOwner } from "../useOwner";
 import { getQueueDefaultFromDate } from "../../shopUtils";
 
+function getQueueDefaultToDate(daysAhead = 7) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysAhead);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDbTime(iso) {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return String(iso);
+  return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatDbDate(dateStr) {
+  if (!dateStr) return "";
+  const [y, m, d] = String(dateStr).slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return String(dateStr);
+  return new Date(y, m - 1, d).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function formatSlotTimeLabel(timeStr) {
+  const raw = String(timeStr || "").trim();
+  if (!raw) return "";
+  const [hStr, mStr] = raw.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return raw;
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
+}
+
 export function OwnerQueuePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
@@ -41,10 +79,12 @@ export function OwnerQueuePage() {
   const [selectedServiceId, setSelectedServiceId] = useState("");
   const [isPriority, setIsPriority] = useState(false);
   const [isIssuingWalkin, setIsIssuingWalkin] = useState(false);
+  const [showWalkinModal, setShowWalkinModal] = useState(false);
   const [busyTokenId, setBusyTokenId] = useState(null);
+  const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [statusFilter, setStatusFilter] = useState("All");
   const [fromDate, setFromDate] = useState(() => getQueueDefaultFromDate());
-  const [toDate, setToDate] = useState("");
+  const [toDate, setToDate] = useState(() => getQueueDefaultToDate(7));
   const [selectedCounterId, setSelectedCounterId] = useState("");
   const [isCallingNext, setIsCallingNext] = useState(false);
   const [assigningCounterId, setAssigningCounterId] = useState(null);
@@ -80,7 +120,7 @@ export function OwnerQueuePage() {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         sync(true);
       }
-    }, 5000);
+    }, 10000);
 
     const handleVisibleOrFocus = () => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
@@ -97,6 +137,24 @@ export function OwnerQueuePage() {
       document.removeEventListener("visibilitychange", handleVisibleOrFocus);
     };
   }, [activeShop?.id, fromDate, toDate, fetchShopTokens, fetchShopCounters, fetchShopServices]);
+
+  useEffect(() => {
+    if (openActionMenuId === null) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest?.(".own-action-menu-wrap")) {
+        setOpenActionMenuId(null);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setOpenActionMenuId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [openActionMenuId]);
 
   if (!activeShop) {
     return (
@@ -138,7 +196,12 @@ export function OwnerQueuePage() {
 
   const servingToken = tokens.find((t) => t.status === "Serving");
   const waitingList = tokens.filter((t) => t.status === "Waiting");
-  const filteredTokens = tokens.filter((t) => statusFilter === "All" || t.status === statusFilter);
+  const filteredTokens = tokens
+    .filter((t) => statusFilter === "All" || t.status === statusFilter)
+    .sort((a, b) => {
+      const order = { Waiting: 0, Serving: 1, "On Hold": 2, Completed: 3, Cancelled: 4 };
+      return (order[a.status] ?? 9) - (order[b.status] ?? 9);
+    });
 
   const handleCallNextClick = async () => {
     setIsCallingNext(true);
@@ -168,6 +231,7 @@ export function OwnerQueuePage() {
       setCustomerName("");
       setPhone("");
       setIsPriority(false);
+      setShowWalkinModal(false);
     }
   };
 
@@ -289,6 +353,14 @@ export function OwnerQueuePage() {
               ))
             )}
           </select>
+
+          <button
+            type="button"
+            className="adm-btn adm-btn-secondary"
+            onClick={() => setShowWalkinModal(true)}
+          >
+            + Issue Walk-in
+          </button>
 
           <button
             type="button"
@@ -504,7 +576,7 @@ export function OwnerQueuePage() {
         )}
       </div>
 
-      <div className="own-queue-board">
+      <div className="own-queue-board" style={{ gridTemplateColumns: "1fr" }}>
         <div className="adm-card adm-table-card">
           <div style={{ padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", borderBottom: "1px solid var(--adm-border)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -539,6 +611,13 @@ export function OwnerQueuePage() {
               >
                 ● Auto Live
               </span>
+              <button
+                type="button"
+                className="adm-btn adm-btn-primary adm-btn-sm"
+                onClick={() => setShowWalkinModal(true)}
+              >
+                + Issue Walk-in Token
+              </button>
             </div>
             <div className="adm-pill-filters">
               {["All", "Serving", "Waiting", "On Hold", "Completed", "Cancelled"].map((st) => (
@@ -564,9 +643,10 @@ export function OwnerQueuePage() {
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th>Token</th>
+                  <th>Token &amp; Slot</th>
                   <th>Customer</th>
-                  <th>Service</th>
+                  <th>Service &amp; Desk</th>
+                  <th>Timing Details</th>
                   <th>Status</th>
                   <th style={{ textAlign: "right" }}>Actions</th>
                 </tr>
@@ -574,28 +654,84 @@ export function OwnerQueuePage() {
               <tbody>
                 {isQueueLoading && tokens.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="adm-table-empty">
+                    <td colSpan="6" className="adm-table-empty">
                       <span>Loading live tokens from database...</span>
                     </td>
                   </tr>
                 ) : filteredTokens.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="adm-table-empty">
+                    <td colSpan="6" className="adm-table-empty">
                       <span>No tokens found for this date range yet.</span>
                     </td>
                   </tr>
                 ) : (
-                  filteredTokens.map((tok, idx) => (
+                  filteredTokens.map((tok, idx) => {
+                    const rt = tok.rawToken || {};
+                    const bDate = formatDbDate(tok.bookingDate || rt.booking_date || rt.date);
+                    const sTime = formatSlotTimeLabel(tok.slotStartTime || rt.slot_start_time);
+                    const issuedTimeStr = formatDbTime(rt.issue_time || rt.created_at) || tok.issuedAt;
+                    const startTimeStr = formatDbTime(rt.start_time);
+                    const completeTimeStr = formatDbTime(rt.complete_time);
+                    const estMins = Number(rt.estimated_service_minutes ?? rt.estimated_wait_mins);
+                    const counterLabel = rt.counter_name || (tok.counter && tok.counter !== "Main Counter" ? tok.counter : "");
+                    return (
                     <tr key={tok.id ?? `tok-${idx}`}>
                       <td>
-                        <strong>{tok.tokenNumber}</strong>
-                        <div style={{ fontSize: "11px", color: "var(--adm-text-muted)" }}>{tok.issuedAt}</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <strong>{tok.tokenNumber}</strong>
+                          {rt.is_priority && (
+                            <span className="adm-badge adm-badge-warning" style={{ fontSize: "10px", padding: "1px 6px" }}>
+                              Priority
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: "11px", color: "var(--adm-text-muted)", marginTop: "2px" }}>
+                          {bDate ? `${bDate} • ` : ""}
+                          {sTime ? `🕒 ${sTime}` : "⚡ Live Queue"}
+                        </div>
                       </td>
                       <td>
-                        <div>{tok.customerName}</div>
+                        <div><strong>{tok.customerName}</strong></div>
                         <div style={{ fontSize: "11px", color: "var(--adm-text-muted)" }}>{tok.phone}</div>
                       </td>
-                      <td>{tok.service}</td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <span>{tok.service}</span>
+                          {Number.isFinite(estMins) && estMins > 0 && (
+                            <span style={{ fontSize: "11px", color: "var(--adm-text-muted)" }}>
+                              ({estMins}m)
+                            </span>
+                          )}
+                        </div>
+                        {(counterLabel || rt.served_by) && (
+                          <div style={{ fontSize: "11px", color: "var(--adm-text-muted)", marginTop: "2px" }}>
+                            {counterLabel ? `🖥️ ${counterLabel}` : ""}
+                            {counterLabel && rt.served_by ? " • " : ""}
+                            {rt.served_by ? `👤 ${rt.served_by}` : ""}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ fontSize: "11.5px", color: "var(--adm-text-secondary)", lineHeight: 1.45 }}>
+                          {issuedTimeStr && issuedTimeStr !== "--" && (
+                            <div>Issued: <strong>{issuedTimeStr}</strong></div>
+                          )}
+                          {startTimeStr && (
+                            <div>Started: <strong style={{ color: "#059669" }}>{startTimeStr}</strong></div>
+                          )}
+                          {completeTimeStr && (
+                            <div>
+                              {tok.status === "Cancelled" ? "Cancelled" : "Done"}:{" "}
+                              <strong>{completeTimeStr}</strong>
+                            </div>
+                          )}
+                          {Number(rt.call_count) > 0 && (
+                            <div style={{ color: "var(--adm-text-muted)" }}>
+                              Called {rt.call_count}x
+                            </div>
+                          )}
+                        </div>
+                      </td>
                       <td>
                         <span
                           className={`adm-badge ${
@@ -614,221 +750,230 @@ export function OwnerQueuePage() {
                         </span>
                       </td>
                       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        {tok.status === "Serving" && (
-                          <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-primary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "COMPLETE")}
-                            >
-                              Done
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "RECALL")}
-                            >
-                              Recall
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "HOLD")}
-                            >
-                              Hold
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "SKIP")}
-                            >
-                              Skip
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              style={{ color: "#dc2626" }}
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "CANCEL")}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        )}
-                        {tok.status === "Waiting" && (
-                          <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-primary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "SERVE")}
-                            >
-                              Serve
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "HOLD")}
-                            >
-                              Hold
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "SKIP")}
-                            >
-                              Skip
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              style={{ color: "#dc2626" }}
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "CANCEL")}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        )}
-                        {tok.status === "On Hold" && (
-                          <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-primary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "SERVE")}
-                            >
-                              Serve
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "RECALL")}
-                            >
-                              Recall
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "SKIP")}
-                            >
-                              Skip
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn adm-btn-sm adm-btn-secondary"
-                              style={{ color: "#dc2626" }}
-                              disabled={busyTokenId === tok.id}
-                              onClick={() => handleManageToken(tok.id, "CANCEL")}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        )}
+                        {(() => {
+                          const actions =
+                            tok.status === "Serving"
+                              ? [
+                                  { action: "COMPLETE", label: "✅ Mark Done", primary: true },
+                                  { action: "RECALL", label: "🔔 Recall" },
+                                  { action: "HOLD", label: "⏸️ Put on Hold" },
+                                  { action: "SKIP", label: "⏭️ Skip Turn" },
+                                  { action: "CANCEL", label: "✕ Cancel Token", danger: true },
+                                ]
+                              : tok.status === "Waiting"
+                              ? [
+                                  { action: "SERVE", label: "▶ Serve Now", primary: true },
+                                  { action: "HOLD", label: "⏸️ Put on Hold" },
+                                  { action: "SKIP", label: "⏭️ Skip Turn" },
+                                  { action: "CANCEL", label: "✕ Cancel Token", danger: true },
+                                ]
+                              : tok.status === "On Hold"
+                              ? [
+                                  { action: "SERVE", label: "▶ Serve Now", primary: true },
+                                  { action: "RECALL", label: "🔔 Recall" },
+                                  { action: "SKIP", label: "⏭️ Skip Turn" },
+                                  { action: "CANCEL", label: "✕ Cancel Token", danger: true },
+                                ]
+                              : [];
+
+                          if (actions.length === 0) {
+                            return (
+                              <span style={{ fontSize: "12px", color: "var(--adm-text-muted)" }}>
+                                —
+                              </span>
+                            );
+                          }
+
+                          const menuKey = tok.id ?? `tok-${idx}`;
+                          const isOpen = openActionMenuId === menuKey;
+
+                          return (
+                            <div className="own-action-menu-wrap">
+                              <button
+                                type="button"
+                                className={`own-three-dot-btn ${isOpen ? "open" : ""}`}
+                                aria-label="Token actions"
+                                aria-expanded={isOpen}
+                                disabled={busyTokenId === tok.id}
+                                onClick={() =>
+                                  setOpenActionMenuId((prev) => (prev === menuKey ? null : menuKey))
+                                }
+                              >
+                                {busyTokenId === tok.id ? "⋯" : "⋮"}
+                              </button>
+
+                              {isOpen && (
+                                <div className="own-action-dropdown" role="menu">
+                                  {actions.map((item) => (
+                                    <button
+                                      key={item.action}
+                                      type="button"
+                                      role="menuitem"
+                                      className={`own-action-item ${
+                                        item.primary ? "primary" : item.danger ? "danger" : ""
+                                      }`}
+                                      disabled={busyTokenId === tok.id}
+                                      onClick={() => {
+                                        setOpenActionMenuId(null);
+                                        handleManageToken(tok.id, item.action);
+                                      }}
+                                    >
+                                      {item.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         </div>
 
-        <div className="adm-card" style={{ padding: "18px" }}>
-          <h3 style={{ margin: "0 0 6px", fontSize: "15px", color: "var(--adm-text)" }}>
-            Issue Walk-in Counter Token
-          </h3>
-          <p style={{ margin: "0 0 14px", fontSize: "12.5px", color: "var(--adm-text-muted)" }}>
-            Quickly add a customer visiting your counter in person.
-          </p>
-
-          <form onSubmit={handleIssueSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            <div className="adm-field">
-              <label className="adm-label">Customer Name *</label>
-              <input
-                type="text"
-                className="adm-input"
-                placeholder="e.g. Rahul Mondal (min 2 chars)"
-                minLength={2}
-                maxLength={100}
-                required
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-              />
-            </div>
-
-            <div className="adm-field">
-              <label className="adm-label">Phone Number</label>
-              <input
-                type="tel"
-                className="adm-input"
-                placeholder="Optional 10-digit phone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </div>
-
-            <div className="adm-field">
-              <label className="adm-label">Service *</label>
-              {shopServices.length > 0 ? (
-                <select
-                  className="adm-select"
-                  value={resolvedServiceId}
-                  onChange={(e) => setSelectedServiceId(e.target.value)}
-                  required
-                >
-                  {shopServices.map((srv) => (
-                    <option key={srv.serviceId} value={srv.serviceId}>
-                      {srv.name}
-                      {srv.price ? ` (₹${srv.price})` : ""}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="number"
-                  min="1"
-                  className="adm-input"
-                  placeholder="Enter Service ID (e.g. 1)"
-                  value={resolvedServiceId}
-                  onChange={(e) => setSelectedServiceId(e.target.value)}
-                  required
-                />
-              )}
-            </div>
-
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--adm-text-secondary)", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={isPriority}
-                onChange={(e) => setIsPriority(e.target.checked)}
-              />
-              <span>Priority / Senior Citizen Token</span>
-            </label>
-
-            <button
-              type="submit"
-              className="adm-btn adm-btn-primary"
-              style={{ justifyContent: "center" }}
-              disabled={!activeShop.isQueueOpen || isIssuingWalkin}
-            >
-              {!activeShop.isQueueOpen
-                ? "Open Queue First"
-                : isIssuingWalkin
-                ? "Issuing Token..."
-                : "+ Issue Walk-in Token"}
-            </button>
-          </form>
-        </div>
       </div>
+
+      {/* POPUP MODAL: ISSUE WALK-IN COUNTER TOKEN */}
+      {showWalkinModal && (
+        <div className="adm-modal-backdrop">
+          <div
+            className="adm-modal-dialog adm-modal-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="adm-modal-header">
+              <div className="own-modal-title-wrap">
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "rgba(37, 99, 235, 0.12)",
+                    color: "#2563eb",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "18px",
+                    flexShrink: 0,
+                  }}
+                >
+                  🎟️
+                </div>
+                <div>
+                  <h3 className="adm-modal-title">Issue Walk-in Counter Token</h3>
+                  <p className="adm-modal-subtitle">
+                    Quickly add a customer visiting your counter in person.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setShowWalkinModal(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleIssueSubmit}>
+              <div className="adm-modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div className="adm-field">
+                  <label className="adm-label">
+                    Customer Name <span className="req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="adm-input"
+                    placeholder="e.g. Rahul Mondal (min 2 chars)"
+                    minLength={2}
+                    maxLength={100}
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+                </div>
+
+                <div className="adm-field">
+                  <label className="adm-label">Phone Number</label>
+                  <input
+                    type="tel"
+                    className="adm-input"
+                    placeholder="Optional 10-digit phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className="adm-field">
+                  <label className="adm-label">
+                    Service <span className="req">*</span>
+                  </label>
+                  {shopServices.length > 0 ? (
+                    <select
+                      className="adm-select"
+                      value={resolvedServiceId}
+                      onChange={(e) => setSelectedServiceId(e.target.value)}
+                      required
+                    >
+                      {shopServices.map((srv) => (
+                        <option key={srv.serviceId} value={srv.serviceId}>
+                          {srv.name}
+                          {srv.price ? ` (₹${srv.price})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="number"
+                      min="1"
+                      className="adm-input"
+                      placeholder="Enter Service ID (e.g. 1)"
+                      value={resolvedServiceId}
+                      onChange={(e) => setSelectedServiceId(e.target.value)}
+                      required
+                    />
+                  )}
+                </div>
+
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--adm-text-secondary)", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={isPriority}
+                    onChange={(e) => setIsPriority(e.target.checked)}
+                  />
+                  <span>Priority / Senior Citizen Token</span>
+                </label>
+              </div>
+
+              <div className="adm-modal-footer">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn-secondary"
+                  onClick={() => setShowWalkinModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn adm-btn-primary"
+                  disabled={!activeShop.isQueueOpen || isIssuingWalkin}
+                >
+                  {!activeShop.isQueueOpen
+                    ? "Open Queue First"
+                    : isIssuingWalkin
+                    ? "Issuing Token..."
+                    : "+ Issue Walk-in Token"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

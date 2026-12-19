@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from "react";
-import { authFetch, clearTokens, API_BASE_URL, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError } from "../apiClient";
+import { authFetch, clearTokens, API_BASE_URL, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError, resolveBackendUrl, isDemoSessionToken } from "../apiClient";
 import { decodeJwt } from "../authRole";
 import {
   resolveShopImage,
   fetchShopTokensFromApi,
   fetchShopCountersFromApi,
   fetchShopServicesFromApi,
+  fetchShopCombosFromApi,
   fetchShopStaffFromApi,
   createShopServiceInApi,
   updateShopServiceInApi,
+  createShopComboInApi,
+  updateShopComboInApi,
   createShopCounterInApi,
   updateShopCounterInApi,
   addShopStaffInApi,
@@ -151,9 +154,12 @@ export function OwnerProvider({ children }) {
   const [queueError, setQueueError] = useState(null);
   const [countersByShop, setCountersByShop] = useState({});
   const [servicesByShop, setServicesByShop] = useState({});
+  const [combosByShop, setCombosByShop] = useState({});
   const [staffByShop, setStaffByShop] = useState({});
   const [isCountersLoading, setIsCountersLoading] = useState(false);
   const [countersError, setCountersError] = useState(null);
+  const [isCombosLoading, setIsCombosLoading] = useState(false);
+  const [combosError, setCombosError] = useState(null);
   const [isStaffLoading, setIsStaffLoading] = useState(false);
   const [staffError, setStaffError] = useState(null);
 
@@ -197,6 +203,9 @@ export function OwnerProvider({ children }) {
       if (result.ok) {
         const key = String(shopId);
         setQueueByShop((prev) => {
+          if (JSON.stringify(prev[key]) === JSON.stringify(result.tokens)) {
+            return prev;
+          }
           const next = { ...prev, [key]: result.tokens };
           saveQueueCache(next);
           return next;
@@ -205,6 +214,7 @@ export function OwnerProvider({ children }) {
       } else if (result.status === 404) {
         const key = String(shopId);
         setQueueByShop((prev) => {
+          if (Array.isArray(prev[key]) && prev[key].length === 0) return prev;
           const next = { ...prev, [key]: [] };
           saveQueueCache(next);
           return next;
@@ -266,14 +276,14 @@ export function OwnerProvider({ children }) {
   }, []);
 
   const createShopService = useCallback(
-    async (shopId, payload) => {
+    async (shopId, payload, { skipRefetch = false, silent = false } = {}) => {
       const res = await createShopServiceInApi(shopId, payload);
       if (!res.ok) {
-        showToast(res.error || "Failed to add service.", "error");
+        if (!silent) showToast(res.error || "Failed to add service.", "error");
         return res;
       }
-      showToast(res.message || "Service added successfully!", "success");
-      await fetchShopServices(shopId);
+      if (!silent) showToast(res.message || "Service added successfully!", "success");
+      if (!skipRefetch) await fetchShopServices(shopId);
       return res;
     },
     [fetchShopServices, showToast]
@@ -293,6 +303,51 @@ export function OwnerProvider({ children }) {
     [fetchShopServices, showToast]
   );
 
+  const fetchShopCombos = useCallback(async (shopId, { silent = false } = {}) => {
+    if (!shopId) return { ok: false, combos: [] };
+    if (!silent) {
+      setIsCombosLoading(true);
+      setCombosError(null);
+    }
+    const result = await fetchShopCombosFromApi(shopId);
+    if (result.ok) {
+      setCombosByShop((prev) => ({ ...prev, [String(shopId)]: result.combos }));
+      if (!silent) setCombosError(null);
+    } else if (!silent && result.status !== 404) {
+      setCombosError(result.error || "Could not load combos.");
+    }
+    if (!silent) setIsCombosLoading(false);
+    return result;
+  }, []);
+
+  const createShopCombo = useCallback(
+    async (shopId, payload, { skipRefetch = false, silent = false } = {}) => {
+      const res = await createShopComboInApi(shopId, payload);
+      if (!res.ok) {
+        if (!silent) showToast(res.error || "Failed to create combo.", "error");
+        return res;
+      }
+      if (!silent) showToast(res.message || "Combo created successfully!", "success");
+      if (!skipRefetch) await fetchShopCombos(shopId, { silent: true });
+      return res;
+    },
+    [fetchShopCombos, showToast]
+  );
+
+  const updateShopCombo = useCallback(
+    async (shopId, comboId, payload) => {
+      const res = await updateShopComboInApi(shopId, comboId, payload);
+      if (!res.ok) {
+        showToast(res.error || "Failed to update combo.", "error");
+        return res;
+      }
+      showToast(res.message || "Combo updated successfully!", "success");
+      await fetchShopCombos(shopId, { silent: true });
+      return res;
+    },
+    [fetchShopCombos, showToast]
+  );
+
   const createShopCounter = useCallback(
     async (shopId, payload) => {
       const res = await createShopCounterInApi(shopId, payload);
@@ -308,14 +363,14 @@ export function OwnerProvider({ children }) {
   );
 
   const addShopStaff = useCallback(
-    async (shopId, payload) => {
+    async (shopId, payload, { skipRefetch = false, silent = false } = {}) => {
       const res = await addShopStaffInApi(shopId, payload);
       if (!res.ok) {
-        showToast(res.error || "Failed to add staff.", "error");
+        if (!silent) showToast(res.error || "Failed to add staff.", "error");
         return res;
       }
-      showToast(res.message || "Staff member added!", "success");
-      await fetchShopStaff(shopId, { silent: true });
+      if (!silent) showToast(res.message || "Staff member added!", "success");
+      if (!skipRefetch) await fetchShopStaff(shopId, { silent: true });
       return res;
     },
     [fetchShopStaff, showToast]
@@ -476,7 +531,7 @@ export function OwnerProvider({ children }) {
         const seenIds = new Set();
         const combinedList = [];
         for (const url of searchUrls) {
-          const searchRes = await fetch(url).catch(() => null);
+          const searchRes = await fetch(resolveBackendUrl(url)).catch(() => null);
           if (!searchRes?.ok) continue;
           const searchData = await searchRes.json().catch(() => null);
           const list = Array.isArray(searchData)
@@ -589,6 +644,10 @@ export function OwnerProvider({ children }) {
         ? overrideOwnerId
         : options;
     const silent = Boolean(opts?.silent);
+    if (isDemoSessionToken(getAccessToken())) {
+      if (!silent) setIsShopsLoading(false);
+      return;
+    }
     if (!silent) {
       setIsShopsLoading(true);
       setShopsError(null);
@@ -642,19 +701,23 @@ export function OwnerProvider({ children }) {
 
       if (lastRes?.ok) {
         const normalized = combined.map(normalizeOwnerShop);
-        setShops(normalized);
+        setShops((prev) =>
+          JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized
+        );
         saveShopsCache(normalized);
         if (normalized[0]?.ownerId) {
           saveOwnerIdToStorage(Number(normalized[0].ownerId));
         }
         setShopsError(null);
 
-        // Sync today's live tokens from GET /shops/{shop_id}/tokens
-        Promise.all(
-          normalized.map((s) => fetchShopTokens(s.id, { silent: true }))
-        ).catch(() => {});
+        // Only pre-sync tokens on initial non-silent load so we don't overwrite active date filters
+        if (!silent) {
+          Promise.all(
+            normalized.map((s) => fetchShopTokens(s.id, { silent: true }))
+          ).catch(() => {});
+        }
       } else if (lastRes?.status === 404) {
-        setShops([]);
+        setShops((prev) => (prev.length === 0 ? prev : []));
         saveShopsCache([]);
         setShopsError(null);
       } else if (!silent) {
@@ -708,7 +771,7 @@ export function OwnerProvider({ children }) {
     };
   }, [fetchOwnerShops]);
 
-  // Periodically auto-refresh owner shops and today's live queue tokens while tab is visible
+  // Refresh owner shops silently in background without flickering
   useEffect(() => {
     const syncLiveData = () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -716,12 +779,10 @@ export function OwnerProvider({ children }) {
       fetchOwnerShops({ silent: true });
     };
 
-    const timerId = setInterval(syncLiveData, 10000);
-    window.addEventListener("focus", syncLiveData);
+    const timerId = setInterval(syncLiveData, 20000);
     document.addEventListener("visibilitychange", syncLiveData);
     return () => {
       clearInterval(timerId);
-      window.removeEventListener("focus", syncLiveData);
       document.removeEventListener("visibilitychange", syncLiveData);
     };
   }, [fetchOwnerShops]);
@@ -821,7 +882,7 @@ function extractApiErrorMessage(data, fallback) {
   );
 
   const updateShop = useCallback(
-    async (shopId, form) => {
+    async (shopId, form, { silent = false } = {}) => {
       const payload = buildShopApiPayload(form);
       const res = await authFetch(`${API_BASE_URL}/shops/${shopId}`, {
         method: "PATCH",
@@ -843,7 +904,7 @@ function extractApiErrorMessage(data, fallback) {
         saveShopsCache(next);
         return next;
       });
-      showToast(data?.message || "Shop updated successfully!", "success");
+      if (!silent) showToast(data?.message || "Shop updated successfully!", "success");
       return true;
     },
     [saveShopsCache, showToast]
@@ -1090,7 +1151,7 @@ function extractApiErrorMessage(data, fallback) {
   const handleLogout = useCallback(() => {
     const token = getAccessToken();
     if (token) {
-      fetch(`${API_BASE_URL}/auth/logout`, {
+      fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
@@ -1132,16 +1193,22 @@ function extractApiErrorMessage(data, fallback) {
         fetchShopTokens,
         countersByShop,
         servicesByShop,
+        combosByShop,
         staffByShop,
         isCountersLoading,
         countersError,
+        isCombosLoading,
+        combosError,
         isStaffLoading,
         staffError,
         fetchShopCounters,
         fetchShopServices,
+        fetchShopCombos,
         fetchShopStaff,
         createShopService,
         updateShopService,
+        createShopCombo,
+        updateShopCombo,
         createShopCounter,
         updateShopCounter,
         addShopStaff,

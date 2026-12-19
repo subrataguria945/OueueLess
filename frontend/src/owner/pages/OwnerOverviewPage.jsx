@@ -1,8 +1,7 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { Link, useNavigate } from "react-router";
 import { useOwner } from "../useOwner";
 import { ShopImage } from "../../ShopAvatar";
-import { OwnerShopModal } from "../components/OwnerShopModal";
 
 export function OwnerOverviewPage() {
   const navigate = useNavigate();
@@ -13,12 +12,9 @@ export function OwnerOverviewPage() {
     shopsError,
     fetchOwnerShops,
     fetchShopTokens,
-    createShop,
     queueByShop,
     toggleShopQueueOpen,
   } = useOwner();
-
-  const [addModalOpen, setAddModalOpen] = useState(false);
 
   useEffect(() => {
     fetchOwnerShops({ silent: true });
@@ -60,13 +56,9 @@ export function OwnerOverviewPage() {
           </p>
         </div>
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="adm-btn adm-btn-secondary"
-            onClick={() => setAddModalOpen(true)}
-          >
+          <Link to="/owner/shops/new" className="adm-btn adm-btn-secondary">
             + Add Shop
-          </button>
+          </Link>
           <Link to="/owner/queue" className="adm-btn adm-btn-primary">
             Open Live Queue &rarr;
           </Link>
@@ -189,13 +181,9 @@ export function OwnerOverviewPage() {
             >
               Create your first shop outlet to start accepting customer queue tokens.
             </p>
-            <button
-              type="button"
-              className="adm-btn adm-btn-primary"
-              onClick={() => setAddModalOpen(true)}
-            >
+            <Link to="/owner/shops/new" className="adm-btn adm-btn-primary">
               + Add Your First Shop
-            </button>
+            </Link>
           </div>
         ) : (
           <div className="adm-shops-grid">
@@ -286,16 +274,6 @@ export function OwnerOverviewPage() {
           </div>
         )}
       </div>
-
-      {addModalOpen && (
-        <OwnerShopModal
-          key="overview-new-shop"
-          isOpen={addModalOpen}
-          onClose={() => setAddModalOpen(false)}
-          editingShop={null}
-          onSave={createShop}
-        />
-      )}
     </div>
   );
 }

@@ -1,18 +1,31 @@
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { useCustomer } from "../CustomerContext";
 import { isActiveTokenStatus } from "../customerApi";
 
 export function CustomerTokensPage() {
+  const navigate = useNavigate();
   const { tokensHistory, openQrModal, openCancelModal, openBookModal, shops } = useCustomer();
 
   const [activeTab, setActiveTab] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const isCompletedStatus = (status) => String(status || "").toUpperCase() === "COMPLETED";
+  const isCancelledStatus = (status) =>
+    ["CANCELLED", "CANCELED"].includes(String(status || "").toUpperCase());
 
   const filteredTokens = tokensHistory.filter((t) => {
-    if (activeTab === "all") return true;
-    if (activeTab === "active") return isActiveTokenStatus(t.status);
-    if (activeTab === "completed") return t.status === "COMPLETED";
-    if (activeTab === "cancelled") return t.status === "CANCELLED";
-    return true;
+    if (activeTab === "active" && !isActiveTokenStatus(t.status)) return false;
+    if (activeTab === "completed" && !isCompletedStatus(t.status)) return false;
+    if (activeTab === "cancelled" && !isCancelledStatus(t.status)) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(t.tokenNumber || "").toLowerCase().includes(q) ||
+      String(t.shopName || "").toLowerCase().includes(q) ||
+      String(t.service || "").toLowerCase().includes(q) ||
+      String(t.counter || "").toLowerCase().includes(q)
+    );
   });
 
   return (
@@ -47,15 +60,27 @@ export function CustomerTokensPage() {
           className={`cst-cat-chip ${activeTab === "completed" ? "active" : ""}`}
           onClick={() => setActiveTab("completed")}
         >
-          Completed ({tokensHistory.filter((t) => t.status === "COMPLETED").length})
+          Completed ({tokensHistory.filter((t) => isCompletedStatus(t.status)).length})
         </button>
         <button
           type="button"
           className={`cst-cat-chip ${activeTab === "cancelled" ? "active" : ""}`}
           onClick={() => setActiveTab("cancelled")}
         >
-          Cancelled ({tokensHistory.filter((t) => t.status === "CANCELLED").length})
+          Cancelled ({tokensHistory.filter((t) => isCancelledStatus(t.status)).length})
         </button>
+      </div>
+
+      {/* Search Box */}
+      <div style={{ marginBottom: "16px", maxWidth: "380px" }}>
+        <input
+          type="text"
+          className="cst-shop-select-box"
+          style={{ padding: "10px 14px", fontSize: "13.5px" }}
+          placeholder="Search by token #, shop, service, or counter..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
       </div>
 
       {/* Table Card */}
@@ -83,7 +108,7 @@ export function CustomerTokensPage() {
               ) : filteredTokens.map((tkn) => {
                 const isActive = isActiveTokenStatus(tkn.status);
                 const isCancellable = isActive && String(tkn.status || "").toUpperCase() !== "SERVING";
-                const isCompleted = tkn.status === "COMPLETED";
+                const isCompleted = isCompletedStatus(tkn.status);
 
                 return (
                   <tr key={tkn.id}>
@@ -91,18 +116,30 @@ export function CustomerTokensPage() {
                       <span className="cst-token-pill">{tkn.tokenNumber}</span>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 700 }}>{tkn.shopName}</div>
+                      <div
+                        style={{ fontWeight: 700, cursor: tkn.shopId ? "pointer" : "default", color: tkn.shopId ? "var(--cst-primary)" : "inherit" }}
+                        onClick={() => tkn.shopId && navigate(`/shop/${tkn.shopId}`)}
+                      >
+                        {tkn.shopName}
+                      </div>
                       <div style={{ fontSize: "12px", color: "var(--cst-text-muted)" }}>
-                        {tkn.category}
+                        {[tkn.category, tkn.location].filter(Boolean).join(" • ")}
                       </div>
                     </td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{tkn.service}</div>
                       <div style={{ fontSize: "12px", color: "var(--cst-text-muted)" }}>
-                        {tkn.counter}
+                        {tkn.counter}{tkn.staffName ? ` • ${tkn.staffName}` : ""}
                       </div>
                     </td>
-                    <td>{tkn.date}</td>
+                    <td>
+                      <div>{tkn.date}</div>
+                      {tkn.timeSlot && (
+                        <div style={{ fontSize: "12px", color: "var(--cst-primary)", fontWeight: 600 }}>
+                          {tkn.timeSlot}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <div style={{ fontSize: "13px", fontWeight: 700, color: isActive ? "var(--cst-primary)" : "var(--cst-text-muted)" }}>
                         {isActive ? `${tkn.peopleAhead ?? 0} ahead` : tkn.estWait}

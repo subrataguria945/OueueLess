@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { AdminImageCropModal } from "./AdminImageCropModal";
 import { checkIsAdmin, checkIsOwner, formatMemberSince, formatName } from "./authRole";
@@ -59,7 +59,9 @@ export function CustomerProfilePage() {
       if (userStr) {
         return JSON.parse(userStr);
       }
-    } catch { }
+    } catch {
+      // Ignore malformed stored user
+    }
     return null;
   });
   const [cropModalOpen, setCropModalOpen] = useState(false);
@@ -105,7 +107,9 @@ export function CustomerProfilePage() {
         role = u.user_role || u.role || "Customer";
         userId = u.user_id || u.id || null;
       }
-    } catch { }
+    } catch {
+      // Ignore malformed stored user
+    }
 
     return {
       ...EMPTY_CUSTOMER_PROFILE,
@@ -130,7 +134,9 @@ export function CustomerProfilePage() {
       const saved = localStorage.getItem("activeToken");
       const parsed = saved ? JSON.parse(saved) : null;
       if (parsed && typeof parsed === "object") return parsed;
-    } catch { }
+    } catch {
+      // Ignore malformed activeToken
+    }
     return loadCustomerAccountBookings().activeToken;
   });
 
@@ -141,7 +147,9 @@ export function CustomerProfilePage() {
       const saved = localStorage.getItem("customer_token_history");
       const parsed = saved ? JSON.parse(saved) : [];
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    } catch { }
+    } catch {
+      // Ignore malformed booking history
+    }
     return loadCustomerAccountBookings().history;
   });
 
@@ -164,11 +172,15 @@ export function CustomerProfilePage() {
     confirmPass: "",
   });
 
-  // Modals
+  // Modals & Bookings Controls
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrTargetToken, setQrTargetToken] = useState(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelTargetToken, setCancelTargetToken] = useState(null);
   const [isCancellingToken, setIsCancellingToken] = useState(false);
+  const [bookingFilter, setBookingFilter] = useState("all");
+  const [bookingSearch, setBookingSearch] = useState("");
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Toast
   const [toast, setToast] = useState({ message: "", type: "success", visible: false });
@@ -238,7 +250,7 @@ export function CustomerProfilePage() {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       syncCustomerDetails();
     };
-    const timerId = setInterval(syncVisible, 15000);
+    const timerId = setInterval(syncVisible, 8000);
     window.addEventListener("focus", syncVisible);
     document.addEventListener("visibilitychange", syncVisible);
     return () => {
@@ -280,6 +292,7 @@ export function CustomerProfilePage() {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
+    setIsSavingProfile(true);
     try {
       await updateCustomerProfileInApi({
         fullname: profileData.name,
@@ -304,7 +317,19 @@ export function CustomerProfilePage() {
       showToast("Profile details saved to your account!", "success");
     } catch (err) {
       showToast(err.message || "Failed to save profile details.", "error");
+    } finally {
+      setIsSavingProfile(false);
     }
+  };
+
+  const handleSelectTab = (nextTab) => {
+    setActiveTab(nextTab);
+    navigate(`/profile?tab=${encodeURIComponent(nextTab)}`, { replace: true });
+  };
+
+  const openQrForToken = (tok) => {
+    setQrTargetToken(tok || activeToken);
+    setQrModalOpen(true);
   };
 
   const handleChangePassword = async (e) => {
@@ -396,6 +421,69 @@ export function CustomerProfilePage() {
     navigate("/", { replace: true });
   };
 
+  // Deduplicate activeToken + tokenHistory so counts & history stay accurate
+  const allBookings = useMemo(() => {
+    const merged = [];
+    const seenKeys = new Set();
+    const pushUnique = (item) => {
+      if (!item || typeof item !== "object") return;
+      const key =
+        item.id !== undefined && item.id !== null
+          ? `id:${item.id}`
+          : `tok:${item.tokenNumber}-${item.shopName}-${item.date}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      merged.push(item);
+    };
+    if (activeToken) pushUnique(activeToken);
+    (Array.isArray(tokenHistory) ? tokenHistory : []).forEach(pushUnique);
+    return merged;
+  }, [activeToken, tokenHistory]);
+
+  const activeBookingsCount = useMemo(
+    () => allBookings.filter((t) => isActiveTokenStatus(t.status)).length,
+    [allBookings]
+  );
+  const completedBookingsCount = useMemo(
+    () => allBookings.filter((t) => String(t.status || "").toUpperCase() === "COMPLETED").length,
+    [allBookings]
+  );
+  const cancelledBookingsCount = useMemo(
+    () =>
+      allBookings.filter((t) =>
+        ["CANCELLED", "CANCELED"].includes(String(t.status || "").toUpperCase())
+      ).length,
+    [allBookings]
+  );
+
+  const filteredBookings = useMemo(() => {
+    const q = bookingSearch.trim().toLowerCase();
+    return allBookings.filter((t) => {
+      const upper = String(t.status || "").toUpperCase();
+      if (bookingFilter === "active" && !isActiveTokenStatus(t.status)) return false;
+      if (bookingFilter === "completed" && upper !== "COMPLETED") return false;
+      if (bookingFilter === "cancelled" && !["CANCELLED", "CANCELED"].includes(upper)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(t.shopName || "").toLowerCase().includes(q) ||
+        String(t.service || "").toLowerCase().includes(q) ||
+        String(t.tokenNumber || "").toLowerCase().includes(q) ||
+        String(t.counter || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allBookings, bookingFilter, bookingSearch]);
+
+  const savedFavoritesCount = useMemo(() => {
+    try {
+      const favs = JSON.parse(localStorage.getItem("customer_favorite_shops") || "[]");
+      return Array.isArray(favs) ? favs.length : 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
   if (!currentUser) {
     return null;
   }
@@ -410,6 +498,8 @@ export function CustomerProfilePage() {
   const customerEmail =
     currentUser?.email || profileData.email || "";
   const customerInitial = (customerFullName || "Customer").charAt(0).toUpperCase();
+
+  const activeQrToken = qrTargetToken || activeToken;
 
   return (
     <div className="ql-customer-root" style={{ background: "#f8fafc", minHeight: "100vh" }}>
@@ -686,8 +776,10 @@ export function CustomerProfilePage() {
               </div>
 
               <div className="ql-profile-user-info">
-                <h2 className="ql-profile-name">{profileData.name}</h2>
-                <p className="ql-profile-email">{profileData.email} • {profileData.phone}</p>
+                <h2 className="ql-profile-name">{profileData.name || customerFullName}</h2>
+                <p className="ql-profile-email">
+                  {[profileData.email, profileData.phone].filter(Boolean).join(" • ")}
+                </p>
                 <div className="ql-profile-meta-row">
                   <span className="ql-profile-verified-badge">
                     ● {currentUser ? "Verified Customer" : "Guest Profile"}
@@ -705,33 +797,71 @@ export function CustomerProfilePage() {
             </div>
           </div>
 
+          {/* Profile Quick Stats Strip */}
+          <div className="ql-profile-stats-strip">
+            <button
+              type="button"
+              className="ql-profile-stat-card"
+              onClick={() => handleSelectTab("tokens")}
+            >
+              <span>Total Bookings</span>
+              <strong>{allBookings.length}</strong>
+            </button>
+            <button
+              type="button"
+              className="ql-profile-stat-card"
+              onClick={() => {
+                setBookingFilter("active");
+                handleSelectTab("tokens");
+              }}
+            >
+              <span>Active in Queue</span>
+              <strong style={{ color: "#1665d8" }}>{activeBookingsCount}</strong>
+            </button>
+            <button
+              type="button"
+              className="ql-profile-stat-card"
+              onClick={() => {
+                setBookingFilter("completed");
+                handleSelectTab("tokens");
+              }}
+            >
+              <span>Completed Visits</span>
+              <strong style={{ color: "#059669" }}>{completedBookingsCount}</strong>
+            </button>
+            <div className="ql-profile-stat-card">
+              <span>Saved Shops</span>
+              <strong>{savedFavoritesCount}</strong>
+            </div>
+          </div>
+
           {/* Profile Navigation Tabs */}
           <div className="ql-profile-nav-tabs">
             <button
               type="button"
               className={`ql-profile-tab-button ${activeTab === "details" ? "active" : ""}`}
-              onClick={() => setActiveTab("details")}
+              onClick={() => handleSelectTab("details")}
             >
               <span>👤 Personal Details</span>
             </button>
             <button
               type="button"
               className={`ql-profile-tab-button ${activeTab === "tokens" ? "active" : ""}`}
-              onClick={() => setActiveTab("tokens")}
+              onClick={() => handleSelectTab("tokens")}
             >
-              <span>🎟️ My Bookings &amp; Queue ({(Array.isArray(tokenHistory) ? tokenHistory.length : 0) + (activeToken ? 1 : 0)})</span>
+              <span>🎟️ My Bookings &amp; Queue ({allBookings.length})</span>
             </button>
             <button
               type="button"
               className={`ql-profile-tab-button ${activeTab === "notifications" ? "active" : ""}`}
-              onClick={() => setActiveTab("notifications")}
+              onClick={() => handleSelectTab("notifications")}
             >
               <span>🔔 Turn Alerts</span>
             </button>
             <button
               type="button"
               className={`ql-profile-tab-button ${activeTab === "security" ? "active" : ""}`}
-              onClick={() => setActiveTab("security")}
+              onClick={() => handleSelectTab("security")}
             >
               <span>🔒 Security &amp; Settings</span>
             </button>
@@ -837,8 +967,9 @@ export function CustomerProfilePage() {
                     type="submit"
                     className="ql-btn-modal-submit"
                     style={{ padding: "12px 28px", fontSize: "14px" }}
+                    disabled={isSavingProfile}
                   >
-                    Save Profile Changes
+                    {isSavingProfile ? "Saving Changes..." : "Save Profile Changes"}
                   </button>
                 </div>
               </form>
@@ -846,32 +977,82 @@ export function CustomerProfilePage() {
 
             {/* TAB 2: My Bookings & Queue */}
             {activeTab === "tokens" && (
-              <div className="ql-profile-bookings-list" style={{ maxWidth: "860px" }}>
+              <div className="ql-profile-bookings-list" style={{ maxWidth: "920px" }}>
                 {activeToken ? (
                   <div className="ql-profile-active-booking-card">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                       <span className="ql-booking-status-badge active">
-                        ● Live Active Token
+                        ● Live Active Token ({activeToken.status || "Waiting"})
                       </span>
                       <span style={{ fontSize: "13.5px", fontWeight: 700, color: "#1665d8" }}>
-                        Est. Wait: {activeToken.estWaitMins ? `~${activeToken.estWaitMins} mins` : "--"}
+                        Est. Wait:{" "}
+                        {activeToken.estWait && activeToken.estWait !== "--"
+                          ? activeToken.estWait
+                          : activeToken.estWaitMins
+                          ? `~${activeToken.estWaitMins} mins`
+                          : "--"}
                       </span>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                      <div className="ql-profile-token-pill" style={{ background: "#ffffff", borderColor: "#1665d8", width: "64px", height: "64px", fontSize: "18px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
+                      <div className="ql-profile-token-pill" style={{ background: "#ffffff", borderColor: "#1665d8", width: "68px", height: "68px", fontSize: "19px" }}>
                         {activeToken.tokenNumber}
                       </div>
-                      <div>
-                        <h3 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: 800, color: "#0f172a" }}>
+                      <div style={{ flex: 1, minWidth: "220px" }}>
+                        <h3 style={{ margin: "0 0 4px", fontSize: "19px", fontWeight: 800, color: "#0f172a" }}>
                           {activeToken.shopName}
                         </h3>
-                        <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
-                          📍 {activeToken.location} • 🪑 {activeToken.counter} ({activeToken.service})
+                        <p style={{ margin: 0, fontSize: "13px", color: "#475569" }}>
+                          📍 {activeToken.location} • {activeToken.service}
                         </p>
-                        <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "#1665d8", fontWeight: 600 }}>
-                          Currently Serving: <strong>{activeToken.currentServing}</strong> • {activeToken.peopleAhead} people ahead
-                        </p>
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                            gap: "8px 14px",
+                            marginTop: "10px",
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            background: "rgba(255, 255, 255, 0.78)",
+                            border: "1px solid #dbeafe",
+                            fontSize: "12.5px",
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: "#64748b", display: "block", fontSize: "11px" }}>Staff / Specialist</span>
+                            <strong style={{ color: "#0f172a" }}>
+                              👤 {activeToken.staffName || "Any Available Staff"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#64748b", display: "block", fontSize: "11px" }}>Counter</span>
+                            <strong style={{ color: "#0f172a" }}>
+                              🪑 {activeToken.counter || "Auto-allocates with staff"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#64748b", display: "block", fontSize: "11px" }}>Date &amp; Time</span>
+                            <strong style={{ color: "#0f172a" }}>
+                              📅 {activeToken.date || "Today"}
+                              {activeToken.timeSlot ? ` • 🕒 ${activeToken.timeSlot}` : ""}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#64748b", display: "block", fontSize: "11px" }}>Queue Status</span>
+                            <strong style={{ color: "#1665d8" }}>
+                              Serving: {activeToken.currentServing || "--"} • {activeToken.peopleAhead ?? 0} ahead
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="ql-profile-progress-wrap">
+                      <div className="ql-profile-progress-track">
+                        <div
+                          className="ql-profile-progress-fill"
+                          style={{ width: `${Math.min(100, Math.max(10, Number(activeToken.progressPct || 25)))}%` }}
+                        />
                       </div>
                     </div>
 
@@ -879,13 +1060,27 @@ export function CustomerProfilePage() {
                       <button
                         type="button"
                         className="ql-btn-view-qr"
-                        onClick={() => setQrModalOpen(true)}
+                        onClick={() => openQrForToken(activeToken)}
                       >
                         📱 View Digital QR Pass
                       </button>
+                      {activeToken.shopId && (
+                        <button
+                          type="button"
+                          className="ql-profile-secondary-btn"
+                          onClick={() => navigate(`/shop/${activeToken.shopId}`)}
+                        >
+                          🏪 Open Shop Page
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ql-btn-cancel-token"
+                        style={{
+                          background: "#fef2f2",
+                          color: "#dc2626",
+                          border: "1.5px solid #fecaca",
+                        }}
                         onClick={() => openCancelModalFor(activeToken)}
                       >
                         Cancel Token
@@ -905,61 +1100,130 @@ export function CustomerProfilePage() {
                     }}
                   >
                     <p style={{ margin: "0 0 12px", fontWeight: 600, color: "#0f172a" }}>
-                      You don't have any active queue tokens at this moment.
+                      You don&apos;t have any active queue token right now.
                     </p>
                     <button
                       type="button"
                       className="ql-btn-book-slot"
                       style={{ maxWidth: "240px", margin: "0 auto" }}
-                      onClick={() => navigate("/")}
+                      onClick={() => navigate("/search")}
                     >
-                      Book a Token Now →
+                      Find Shop &amp; Book Token →
                     </button>
                   </div>
                 )}
 
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "#0b192c", margin: "24px 0 10px" }}>
-                  Past Booking History
-                </h3>
+                {/* History Toolbar: Filters + Search */}
+                <div className="ql-profile-bookings-head">
+                  <h3 style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
+                    All Bookings &amp; History ({allBookings.length})
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "#059669", fontWeight: 600 }}>
+                    ● Auto-updating live
+                  </span>
+                </div>
 
-                {tokenHistory && tokenHistory.length > 0 ? (
-                  tokenHistory.map((item) => {
+                <div className="ql-profile-bookings-toolbar">
+                  <div className="ql-profile-filter-pills">
+                    {[
+                      { id: "all", label: `All (${allBookings.length})` },
+                      { id: "active", label: `Active (${activeBookingsCount})` },
+                      { id: "completed", label: `Completed (${completedBookingsCount})` },
+                      { id: "cancelled", label: `Cancelled (${cancelledBookingsCount})` },
+                    ].map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        className={`ql-profile-filter-pill ${bookingFilter === pill.id ? "active" : ""}`}
+                        onClick={() => setBookingFilter(pill.id)}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="ql-profile-search-box">
+                    <span aria-hidden="true">🔍</span>
+                    <input
+                      type="text"
+                      placeholder="Search shop, service, or token #..."
+                      value={bookingSearch}
+                      onChange={(e) => setBookingSearch(e.target.value)}
+                    />
+                    {bookingSearch && (
+                      <button type="button" onClick={() => setBookingSearch("")} aria-label="Clear search">
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {filteredBookings.length > 0 ? (
+                  filteredBookings.map((item, idx) => {
+                    const upper = String(item.status || "").toUpperCase();
                     const itemActive = isActiveTokenStatus(item.status);
-                    const itemCancellable = itemActive && String(item.status || "").toUpperCase() !== "SERVING";
+                    const itemCancellable = itemActive && upper !== "SERVING";
+                    const itemCompleted = upper === "COMPLETED";
                     return (
-                    <div key={item.id} className="ql-profile-booking-card">
-                      <div className="ql-profile-booking-left">
-                        <div className="ql-profile-token-pill">{item.tokenNumber}</div>
-                        <div className="ql-profile-booking-details">
-                          <h4>{item.shopName}</h4>
-                          <p>{item.service} • {item.date}</p>
+                      <div key={item.id ?? `${item.tokenNumber}-${idx}`} className="ql-profile-booking-card">
+                        <div className="ql-profile-booking-left">
+                          <div className="ql-profile-token-pill">{item.tokenNumber}</div>
+                          <div className="ql-profile-booking-details">
+                            <h4>{item.shopName}</h4>
+                            <p>
+                              <strong>{item.service}</strong>
+                              {item.counter ? ` • 🪑 ${item.counter}` : ""}
+                              {` • 👤 ${item.staffName || "Any Staff"}`}
+                            </p>
+                            <p style={{ marginTop: "3px" }}>
+                              📅 {item.date || "Today"}
+                              {item.timeSlot ? ` • 🕒 ${item.timeSlot}` : ""}
+                              {item.location ? ` • 📍 ${item.location}` : ""}
+                              {item.servicePrice !== null && item.servicePrice !== undefined
+                                ? ` • Fee: ₹${Number(item.servicePrice).toLocaleString("en-IN")}`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="ql-profile-booking-right">
+                          <span
+                            className={`ql-booking-status-badge ${
+                              itemCompleted ? "completed" : itemActive ? "active" : "cancelled"
+                            }`}
+                          >
+                            ● {item.status}
+                          </span>
+
+                          <div className="ql-profile-card-actions">
+                            <button
+                              type="button"
+                              className="ql-profile-mini-btn"
+                              onClick={() => openQrForToken(item)}
+                            >
+                              📱 QR Pass
+                            </button>
+                            {item.shopId && (
+                              <button
+                                type="button"
+                                className="ql-profile-mini-btn"
+                                onClick={() => navigate(`/shop/${item.shopId}`)}
+                              >
+                                {itemActive ? "🏪 Shop" : "↻ Book Again"}
+                              </button>
+                            )}
+                            {itemCancellable && (
+                              <button
+                                type="button"
+                                className="ql-profile-mini-btn danger"
+                                onClick={() => openCancelModalFor(item)}
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                      <div className="ql-profile-booking-right">
-                        <span
-                          className={`ql-booking-status-badge ${item.status === "COMPLETED"
-                            ? "completed"
-                            : itemActive
-                              ? "active"
-                              : "cancelled"
-                            }`}
-                        >
-                          ● {item.status}
-                        </span>
-                        {itemCancellable ? (
-                          <button
-                            type="button"
-                            className="ql-btn-cancel-token"
-                            style={{ borderColor: "#fecaca", color: "#dc2626", padding: "4px 10px", fontSize: "11.5px" }}
-                            onClick={() => openCancelModalFor(item)}
-                          >
-                            Cancel
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: "11px", color: "#94a3b8" }}>{item.id}</span>
-                        )}
-                      </div>
-                    </div>
                     );
                   })
                 ) : (
@@ -975,11 +1239,22 @@ export function CustomerProfilePage() {
                   >
                     <div style={{ fontSize: "28px", marginBottom: "8px" }}>🎟️</div>
                     <p style={{ margin: "0 0 6px", fontWeight: 700, color: "#0f172a", fontSize: "15px" }}>
-                      No Past Bookings Found
+                      {allBookings.length === 0 ? "No Bookings Yet" : "No Matching Bookings"}
                     </p>
-                    <p style={{ margin: 0, fontSize: "13px" }}>
-                      Your completed and past queue tokens will automatically be displayed here.
+                    <p style={{ margin: "0 0 14px", fontSize: "13px" }}>
+                      {allBookings.length === 0
+                        ? "Book a token at any nearby shop and track it here anytime."
+                        : "Try clearing your search text or switching the filter tab."}
                     </p>
+                    {allBookings.length === 0 && (
+                      <button
+                        type="button"
+                        className="ql-btn-signup"
+                        onClick={() => navigate("/search")}
+                      >
+                        Explore Shops →
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1134,7 +1409,7 @@ export function CustomerProfilePage() {
       )}
 
       {/* QR Pass Modal */}
-      {qrModalOpen && activeToken && (
+      {qrModalOpen && activeQrToken && (
         <div className="ql-modal-backdrop" onClick={() => setQrModalOpen(false)}>
           <div className="ql-modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="ql-modal-header">
@@ -1150,11 +1425,11 @@ export function CustomerProfilePage() {
 
             <div className="ql-modal-body">
               <div className="ql-qr-pass-container">
-                <h1 className="ql-qr-token-number">{activeToken.tokenNumber}</h1>
-                <h4 className="ql-qr-shop-name">{activeToken.shopName}</h4>
+                <h1 className="ql-qr-token-number">{activeQrToken.tokenNumber}</h1>
+                <h4 className="ql-qr-shop-name">{activeQrToken.shopName}</h4>
 
                 <div className="ql-qr-box">
-                  <TokenQrCode token={activeToken} customer={profileData} />
+                  <TokenQrCode token={activeQrToken} customer={profileData} />
                 </div>
 
                 <div
@@ -1174,43 +1449,57 @@ export function CustomerProfilePage() {
                   <div>
                     <span style={{ color: "#64748b" }}>Your Token:</span>
                     <div style={{ fontWeight: 700, color: "#1665d8" }}>
-                      {activeToken.tokenNumber}
+                      {activeQrToken.tokenNumber}
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "#64748b" }}>Now Serving:</span>
                     <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                      {activeToken.currentServing || "--"}
+                      {activeQrToken.currentServing || "--"}
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "#64748b" }}>People Ahead:</span>
                     <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                      {activeToken.peopleAhead ?? 0} ahead
+                      {activeQrToken.peopleAhead ?? 0} ahead
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "#64748b" }}>Est. Wait:</span>
                     <div style={{ fontWeight: 700, color: "#059669" }}>
-                      {activeToken.estWait && activeToken.estWait !== "--"
-                        ? activeToken.estWait
-                        : activeToken.estWaitMins
-                        ? `~${activeToken.estWaitMins} mins`
+                      {activeQrToken.estWait && activeQrToken.estWait !== "--"
+                        ? activeQrToken.estWait
+                        : activeQrToken.estWaitMins
+                        ? `~${activeQrToken.estWaitMins} mins`
                         : "--"}
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "#64748b" }}>Service:</span>
                     <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                      {activeToken.service || "General Service"}
+                      {activeQrToken.service || "General Service"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "#64748b" }}>Counter:</span>
+                    <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                      {activeQrToken.counter || "Counter #01"}
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "#64748b" }}>Status:</span>
                     <div style={{ fontWeight: 700, color: "#1665d8" }}>
-                      {activeToken.status || "Waiting"}
+                      {activeQrToken.status || "Waiting"}
                     </div>
                   </div>
+                  {activeQrToken.staffName && (
+                    <div>
+                      <span style={{ color: "#64748b" }}>Staff:</span>
+                      <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                        {activeQrToken.staffName}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <p className="ql-qr-instructions">

@@ -1,28 +1,16 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { searchPlaces } from "../../locationUtils";
+import {
+  MAP_STYLE_BUTTONS,
+  attachTileLayerWithFallback,
+  parseCoordinatesOrMapUrl,
+} from "../../mapConfig";
 
 const DEFAULT_CENTER = [22.5726, 88.3639];
-const DEFAULT_ZOOM = 5;
-const PIN_ZOOM = 16;
-
-const TILE_LAYERS = {
-  street: {
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    options: {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap",
-    },
-  },
-  satellite: {
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    options: {
-      maxZoom: 19,
-      attribution: "&copy; Esri",
-    },
-  },
-};
+const DEFAULT_ZOOM = 11;
+const PIN_ZOOM = 17;
 
 function parseCoord(val) {
   if (val === "" || val === null || val === undefined) return null;
@@ -47,7 +35,13 @@ function createPinIcon() {
   });
 }
 
-export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, isBusy = false }) {
+export function ShopLocationMapPicker({
+  latitude,
+  longitude,
+  onSelectLocation,
+  onDetectLocation,
+  isBusy = false,
+}) {
   const pinLat = parseCoord(latitude);
   const pinLng = parseCoord(longitude);
   const hasPin = pinLat !== null && pinLng !== null;
@@ -59,8 +53,10 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
   const searchWrapRef = useRef(null);
   const onSelectRef = useRef(onSelectLocation);
   const lastExternalCoordsRef = useRef(hasPin ? `${pinLat},${pinLng}` : "");
+  const skipNextAutocompleteRef = useRef(false);
 
-  const [mapStyle, setMapStyle] = useState("street");
+  const [mapStyle, setMapStyle] = useState("streets");
+  const [isExpanded, setIsExpanded] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
@@ -70,8 +66,7 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     onSelectRef.current = onSelectLocation;
   }, [onSelectLocation]);
 
-  // Helper to create or move draggable pin marker
-  const placeOrMoveMarker = (map, lat, lng) => {
+  const placeOrMoveMarker = useCallback((map, lat, lng) => {
     if (!map) return;
     if (markerRef.current) {
       markerRef.current.setLatLng([lat, lng]);
@@ -93,7 +88,7 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     });
 
     markerRef.current = marker;
-  };
+  }, []);
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -108,10 +103,13 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
       zoom: initialZoom,
       zoomControl: true,
       scrollWheelZoom: true,
+      maxZoom: 20,
     });
 
-    const initialLayer = L.tileLayer(TILE_LAYERS.street.url, TILE_LAYERS.street.options).addTo(map);
-    tileLayerRef.current = initialLayer;
+    attachTileLayerWithFallback(L, map, tileLayerRef, "streets", (fallbackKey) => {
+      setMapStyle(fallbackKey);
+    });
+    L.control.scale({ imperial: false, position: "bottomright" }).addTo(map);
     mapInstanceRef.current = map;
 
     if (hasPin) {
@@ -128,7 +126,7 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
 
     const invalidateTimer = setTimeout(() => {
       map.invalidateSize();
-    }, 150);
+    }, 160);
 
     let resizeObserver = null;
     if (typeof ResizeObserver !== "undefined") {
@@ -149,17 +147,37 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch Street / Satellite tile layer
+  // Switch tile layer
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
-    const cfg = TILE_LAYERS[mapStyle] || TILE_LAYERS.street;
-    tileLayerRef.current = L.tileLayer(cfg.url, cfg.options).addTo(map);
+    attachTileLayerWithFallback(L, map, tileLayerRef, mapStyle, (fallbackKey) => {
+      setMapStyle(fallbackKey);
+    });
   }, [mapStyle]);
+
+  // Refit map dimensions when toggling fullscreen expand
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [isExpanded]);
+
+  // Close fullscreen with Escape without closing parent modal
+  useEffect(() => {
+    if (!isExpanded) return;
+    const handleEsc = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener("keydown", handleEsc, true);
+    return () => window.removeEventListener("keydown", handleEsc, true);
+  }, [isExpanded]);
 
   // Sync map & marker when coordinates update externally (Current Location / manual input)
   useEffect(() => {
@@ -181,9 +199,9 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     if (key !== lastExternalCoordsRef.current) {
       lastExternalCoordsRef.current = key;
       const targetZoom = Math.max(map.getZoom(), PIN_ZOOM);
-      map.flyTo([pinLat, pinLng], targetZoom, { duration: 0.65 });
+      map.flyTo([pinLat, pinLng], targetZoom, { duration: 0.6 });
     }
-  }, [hasPin, pinLat, pinLng]);
+  }, [hasPin, pinLat, pinLng, placeOrMoveMarker]);
 
   // Close search dropdown when clicking outside
   useEffect(() => {
@@ -197,33 +215,70 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [searchResults.length]);
 
-  const handleSearchPlace = async () => {
-    const q = searchText.trim();
-    if (!q) return;
+  const runPlaceSearch = useCallback(
+    async (rawQuery, { allowDirectPin = false } = {}) => {
+      const q = String(rawQuery || "").trim();
+      if (!q) return;
 
-    setIsSearching(true);
-    setSearchError("");
-    try {
-      const list = await searchPlaces(q);
-      if (list.length === 0) {
-        setSearchError("No matching places found. Try a broader area or pincode.");
-        setSearchResults([]);
-      } else {
-        setSearchResults(list);
+      const parsedCoords = parseCoordinatesOrMapUrl(q);
+      if (parsedCoords) {
+        if (allowDirectPin) {
+          setSearchResults([]);
+          setSearchError("");
+          lastExternalCoordsRef.current = `${parsedCoords.lat},${parsedCoords.lng}`;
+          const map = mapInstanceRef.current;
+          if (map) {
+            placeOrMoveMarker(map, parsedCoords.lat, parsedCoords.lng);
+            map.flyTo([parsedCoords.lat, parsedCoords.lng], 18, { duration: 0.65 });
+          }
+          onSelectRef.current?.(parsedCoords.lat, parsedCoords.lng);
+        }
+        return;
       }
-    } catch {
-      setSearchError("Unable to search places right now. You can still click/drag on the map.");
-      setSearchResults([]);
-    } finally {
-      setIsSearching(false);
+
+      setIsSearching(true);
+      setSearchError("");
+      try {
+        const bias = hasPin ? { lat: pinLat, lng: pinLng } : null;
+        const list = await searchPlaces(q, bias);
+        if (list.length === 0) {
+          setSearchError("No matching places found. Try a street, landmark, area, or paste lat, lng.");
+          setSearchResults([]);
+        } else {
+          setSearchResults(list);
+        }
+      } catch {
+        setSearchError("Unable to search places right now. You can click/drag directly on the map.");
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [hasPin, pinLat, pinLng, placeOrMoveMarker]
+  );
+
+  // Debounced live autocomplete as owner types
+  useEffect(() => {
+    if (skipNextAutocompleteRef.current) {
+      skipNextAutocompleteRef.current = false;
+      return;
     }
-  };
+    const q = searchText.trim();
+    if (q.length < 3 || parseCoordinatesOrMapUrl(q)) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      runPlaceSearch(q, { allowDirectPin: false });
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [searchText, runPlaceSearch]);
 
   const handleSelectSearchResult = (item) => {
     const nextLat = Number(Number(item.lat).toFixed(6));
     const nextLng = Number(Number(item.lon).toFixed(6));
     if (!Number.isFinite(nextLat) || !Number.isFinite(nextLng)) return;
 
+    skipNextAutocompleteRef.current = true;
     setSearchResults([]);
     setSearchError("");
     setSearchText(item.display_name || "");
@@ -237,6 +292,17 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
     onSelectLocation?.(nextLat, nextLng);
   };
 
+  const handlePinCenter = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const center = map.getCenter();
+    const nextLat = Number(center.lat.toFixed(6));
+    const nextLng = Number(center.lng.toFixed(6));
+    lastExternalCoordsRef.current = `${nextLat},${nextLng}`;
+    placeOrMoveMarker(map, nextLat, nextLng);
+    onSelectRef.current?.(nextLat, nextLng);
+  };
+
   const handleCenterOnPin = () => {
     const map = mapInstanceRef.current;
     if (!map || !hasPin) return;
@@ -244,32 +310,69 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
   };
 
   return (
-    <div className="own-map-wrap">
+    <div className={`own-map-wrap ${isExpanded ? "is-expanded" : ""}`}>
+      {isExpanded && (
+        <div className="own-map-expanded-head">
+          <div>
+            <strong>Pin Exact Shop Location</strong>
+            <span>Pan, search an area, or drag the red marker onto your storefront</span>
+          </div>
+          <button
+            type="button"
+            className="adm-btn adm-btn-sm adm-btn-secondary"
+            onClick={() => setIsExpanded(false)}
+          >
+            ✕ Done Mapping
+          </button>
+        </div>
+      )}
+
       {/* Place Search Bar */}
       <div className="own-map-search-wrap" ref={searchWrapRef}>
         <div className="own-map-search-row">
           <input
             type="text"
             className="own-map-search-input"
-            placeholder="Search area, street, landmark, city or pincode..."
+            placeholder="Search street, landmark, city, pincode, or paste Google Maps link / lat, lng..."
             value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              if (!e.target.value.trim()) {
+                setSearchResults([]);
+                setSearchError("");
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 e.stopPropagation();
-                handleSearchPlace();
+                runPlaceSearch(searchText, { allowDirectPin: true });
               }
             }}
           />
+          {searchText && (
+            <button
+              type="button"
+              className="adm-btn adm-btn-sm adm-btn-secondary"
+              onClick={() => {
+                setSearchText("");
+                setSearchResults([]);
+                setSearchError("");
+              }}
+              style={{ height: "36px", padding: "0 10px" }}
+              title="Clear search"
+            >
+              ✕
+            </button>
+          )}
           <button
             type="button"
             className="adm-btn adm-btn-sm adm-btn-secondary"
-            onClick={handleSearchPlace}
+            onClick={() => runPlaceSearch(searchText, { allowDirectPin: true })}
             disabled={isSearching || !searchText.trim()}
             style={{ height: "36px", whiteSpace: "nowrap" }}
           >
-            {isSearching ? "Searching..." : "Search Map"}
+            {isSearching ? "Finding..." : "Find on Map"}
           </button>
         </div>
 
@@ -296,47 +399,79 @@ export function ShopLocationMapPicker({ latitude, longitude, onSelectLocation, i
         )}
       </div>
 
-      {/* Interactive Leaflet Map Viewport */}
+      {/* Interactive Map Viewport */}
       <div className="own-map-stage">
         <div ref={mapElRef} className="own-leaflet-map" />
 
-        {/* Layer Switcher & Center Controls */}
+        {/* Subtle Center Crosshair for Precision Mapping */}
+        <div className="own-map-crosshair" aria-hidden="true">
+          <span />
+        </div>
+
+        {/* Layer Switcher & Precision Controls */}
         <div className="own-map-overlay-top">
           <div className="own-map-pill-group">
-            <button
-              type="button"
-              className={`own-map-pill-btn ${mapStyle === "street" ? "active" : ""}`}
-              onClick={() => setMapStyle("street")}
-            >
-              Map
-            </button>
-            <button
-              type="button"
-              className={`own-map-pill-btn ${mapStyle === "satellite" ? "active" : ""}`}
-              onClick={() => setMapStyle("satellite")}
-            >
-              Satellite
-            </button>
+            {MAP_STYLE_BUTTONS.map((btn) => (
+              <button
+                key={btn.key}
+                type="button"
+                className={`own-map-pill-btn ${mapStyle === btn.key ? "active" : ""}`}
+                onClick={() => setMapStyle(btn.key)}
+              >
+                {btn.label}
+              </button>
+            ))}
           </div>
+
+          <button
+            type="button"
+            className="own-map-center-btn own-map-pin-center-btn"
+            onClick={handlePinCenter}
+            title="Drop pin at map center crosshair"
+          >
+            📌 Pin Center
+          </button>
+
+          {onDetectLocation && (
+            <button
+              type="button"
+              className="own-map-center-btn"
+              onClick={onDetectLocation}
+              disabled={isBusy}
+              title="Move map to current GPS location"
+            >
+              {isBusy ? "Locating..." : "📍 GPS"}
+            </button>
+          )}
+
           {hasPin && (
             <button
               type="button"
               className="own-map-center-btn"
               onClick={handleCenterOnPin}
-              title="Center map on pin"
+              title="Center map on shop pin"
             >
               ◎ Pin
             </button>
           )}
+
+          <button
+            type="button"
+            className="own-map-center-btn"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            title={isExpanded ? "Exit fullscreen map" : "Expand map fullscreen"}
+          >
+            {isExpanded ? "⤡ Shrink" : "⛶ Full Map"}
+          </button>
         </div>
 
         {/* Status Pill */}
         <div className="own-map-status-bar">
           {isBusy
-            ? "Detecting location & address..."
+            ? "Detecting location & street address..."
             : hasPin
-            ? `📍 ${pinLat}, ${pinLng} — Drag pin or click map to adjust`
-            : "Click anywhere on the map or search above to drop shop pin"}
+            ? `📍 ${pinLat}, ${pinLng} — Drag pin, click map, or use Pin Center`
+            : "Click anywhere, drag under +, or search above to pin your shop"}
         </div>
       </div>
     </div>

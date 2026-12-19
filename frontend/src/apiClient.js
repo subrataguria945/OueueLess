@@ -10,13 +10,35 @@
 
 import axios from "axios";
 
-export const API_BASE_URL =
+export const RAW_API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_BACKEND_URL ||
-  "https://queueless-backend-b2qh.onrender.com";
+  "https://queueless-backend-b2qh.onrender.com"
+).replace(/\/+$/, "");
+
+export const API_BASE_URL = RAW_API_BASE_URL;
+
+/**
+ * Rewrites direct backend URLs to the same-origin `/api-proxy` path when
+ * running in the browser (Vite dev/preview or Vercel rewrite) to avoid
+ * cross-origin preflight failures when backend CORS rules reject localhost.
+ */
+export function resolveBackendUrl(url) {
+  if (typeof url !== "string" || typeof window === "undefined") return url;
+  const trimmed = url.trim();
+  if (trimmed.startsWith(RAW_API_BASE_URL)) {
+    return `/api-proxy${trimmed.slice(RAW_API_BASE_URL.length)}`;
+  }
+  return trimmed;
+}
 
 export const REFRESH_TOKEN_URL =
   import.meta.env.VITE_REFRESH_TOKEN_URL || `${API_BASE_URL}/auth/refresh`;
+
+export function isDemoSessionToken(token) {
+  const t = String(token || "").trim();
+  return t === "ql_admin_session" || t === "admin_session" || t.startsWith("ql_demo_");
+}
 
 /**
  * Retrieve the current access token from storage.
@@ -160,11 +182,15 @@ const processQueue = (error, token = null) => {
  */
 apiClient.interceptors.request.use(
   (config) => {
+    if (config.url && config.url.startsWith("http")) {
+      config.url = resolveBackendUrl(config.url);
+    } else if (config.baseURL && config.baseURL.startsWith(RAW_API_BASE_URL)) {
+      config.baseURL = resolveBackendUrl(config.baseURL);
+    }
     const token = getAccessToken();
     if (
       token &&
-      token !== "ql_admin_session" &&
-      token !== "admin_session" &&
+      !isDemoSessionToken(token) &&
       !config.headers.Authorization &&
       !config.headers.authorization
     ) {
@@ -186,7 +212,7 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config;
 
     // If no response object or status is not 401, reject normally
-    if (!error.response || error.response.status !== 401) {
+    if (!error.response || error.response.status !== 401 || isDemoSessionToken(getAccessToken())) {
       return Promise.reject(error);
     }
 
@@ -234,9 +260,9 @@ apiClient.interceptors.response.use(
     }
 
     try {
-      // Call POST /user/refresh directly with plain axios
+      // Call POST /auth/refresh directly with plain axios
       const response = await axios.post(
-        REFRESH_TOKEN_URL,
+        resolveBackendUrl(REFRESH_TOKEN_URL),
         { refresh_token: currentRefreshToken },
         { headers: { "Content-Type": "application/json" } }
       );
@@ -324,6 +350,29 @@ export function safeCacheJson(key, value) {
   }
 }
 
+export function safeStoreUserRecord(storage, userObj, role) {
+  try {
+    storage.setItem("user", JSON.stringify(userObj));
+  } catch {
+    try {
+      const slim = { ...userObj };
+      delete slim.profile_image;
+      delete slim.avatar;
+      delete slim.avatarImg;
+      storage.setItem("user", JSON.stringify(slim));
+    } catch {
+      // Ignore storage quota failure
+    }
+  }
+  if (role) {
+    try {
+      storage.setItem("role", role);
+    } catch {
+      // Ignore storage quota failure
+    }
+  }
+}
+
 const TRANSIENT_STATUSES = new Set([502, 503, 504]);
 
 export function isNetworkFailure(err) {
@@ -340,6 +389,7 @@ export function isNetworkFailure(err) {
 }
 
 export async function fetchWithTimeoutAndRetry(url, options = {}) {
+  const targetUrl = resolveBackendUrl(url);
   const method = String(options.method || "GET").toUpperCase();
   const canRetry =
     options.retry !== false && (method === "GET" || method === "HEAD" || options.retry === true);
@@ -356,7 +406,7 @@ export async function fetchWithTimeoutAndRetry(url, options = {}) {
       delete fetchOptions.timeoutMs;
       if (controller) fetchOptions.signal = controller.signal;
 
-      const response = await fetch(url, fetchOptions);
+      const response = await fetch(targetUrl, fetchOptions);
       if (TRANSIENT_STATUSES.has(response.status) && attempt < maxAttempts - 1) {
         await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
         continue;
@@ -372,7 +422,10 @@ export async function fetchWithTimeoutAndRetry(url, options = {}) {
       // Probe backend root to distinguish offline/cold-start from an endpoint 500/CORS crash
       if (isNetworkFailure(err)) {
         try {
-          const healthRes = await fetch(`${API_BASE_URL}/`, { method: "GET", mode: "cors" });
+          const healthRes = await fetch(resolveBackendUrl(`${API_BASE_URL}/`), {
+            method: "GET",
+            mode: "cors",
+          });
           if (healthRes.ok) {
             err.isBackendEndpointError = true;
             throw err;
@@ -404,8 +457,7 @@ export async function authFetch(url, options = {}) {
 
   if (
     token &&
-    token !== "ql_admin_session" &&
-    token !== "admin_session" &&
+    !isDemoSessionToken(token) &&
     !headers["Authorization"] &&
     !headers["authorization"]
   ) {
@@ -414,9 +466,10 @@ export async function authFetch(url, options = {}) {
 
   let response = await fetchWithTimeoutAndRetry(url, { ...options, headers });
 
-  // Handle 401 token expiration with seamless auto-refresh
+  // Handle 401 token expiration with seamless auto-refresh (skip for local demo tokens)
   if (
     response.status === 401 &&
+    !isDemoSessionToken(token) &&
     !url.includes("/auth/refresh") &&
     !url.includes("/user/refresh") &&
     !url.includes("/auth/login") &&
@@ -486,7 +539,7 @@ export async function hasBackendEndpoint(method, pathPattern) {
 
   if (!openApiPathsCache) {
     if (!openApiPathsPromise) {
-      openApiPathsPromise = fetch(`${API_BASE_URL}/openapi.json`, { method: "GET" })
+      openApiPathsPromise = fetch(resolveBackendUrl(`${API_BASE_URL}/openapi.json`), { method: "GET" })
         .then((res) => (res.ok ? res.json() : null))
         .then((spec) => {
           openApiPathsCache = spec?.paths && typeof spec.paths === "object" ? spec.paths : {};

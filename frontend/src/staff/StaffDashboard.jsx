@@ -18,6 +18,7 @@ import {
   normalizeShopToken,
   fetchCustomerShops,
   getQueueDefaultFromDate,
+  getQueueDefaultToDate,
 } from "../shopUtils";
 
 const STAFF_ACTION_NEXT_STATUS = {
@@ -132,7 +133,7 @@ export function StaffDashboard() {
   const [tokensError, setTokensError] = useState(null);
   const [tokensForbidden, setTokensForbidden] = useState(false);
   const [fromDate, setFromDate] = useState(() => getQueueDefaultFromDate());
-  const [toDate, setToDate] = useState("");
+  const [toDate, setToDate] = useState(() => getQueueDefaultToDate(7));
   const [statusFilter, setStatusFilter] = useState("All");
   const [tokenCounterFilter, setTokenCounterFilter] = useState("All");
   const [tokenSearch, setTokenSearch] = useState("");
@@ -144,6 +145,7 @@ export function StaffDashboard() {
   const [walkinServiceId, setWalkinServiceId] = useState("");
   const [walkinPriority, setWalkinPriority] = useState(false);
   const [isIssuingWalkin, setIsIssuingWalkin] = useState(false);
+  const [showWalkinModal, setShowWalkinModal] = useState(false);
   const [toast, setToast] = useState(null);
 
   const toggleTheme = () => {
@@ -545,6 +547,7 @@ const handleIssueWalkinSubmit = async (e) => {
   setWalkinName("");
   setWalkinPhone("");
   setWalkinPriority(false);
+  setShowWalkinModal(false);
   await loadCountersAndTokens({ silent: true });
 };
 
@@ -595,9 +598,6 @@ const handleProfileUpdated = useCallback((patch) => {
 }, []);
 
 const handleLogout = async () => {
-  if (shopId && joinedCounter) {
-    await updateShopCounterInApi(shopId, joinedCounter.counterId, { action: "LEAVE" }).catch(() => { });
-  }
   try {
     await authFetch(`${API_BASE_URL}/auth/logout`, { method: "POST" });
   } catch {
@@ -797,23 +797,28 @@ const uniqueTokenCounters = useMemo(() => {
   return ["All", ...Array.from(set)];
 }, [effectiveTokensList]);
 
-const filteredTokens = effectiveTokensList.filter((t) => {
-  const matchStatus = statusFilter === "All" || t.status === statusFilter;
-  if (!matchStatus) return false;
-  if (tokenCounterFilter !== "All" && String(t.counter || "").trim() !== tokenCounterFilter) {
-    return false;
-  }
+const filteredTokens = effectiveTokensList
+  .filter((t) => {
+    const matchStatus = statusFilter === "All" || t.status === statusFilter;
+    if (!matchStatus) return false;
+    if (tokenCounterFilter !== "All" && String(t.counter || "").trim() !== tokenCounterFilter) {
+      return false;
+    }
 
-  const q = tokenSearch.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    String(t.tokenNumber || "").toLowerCase().includes(q) ||
-    String(t.customerName || "").toLowerCase().includes(q) ||
-    String(t.phone || "").toLowerCase().includes(q) ||
-    String(t.service || "").toLowerCase().includes(q) ||
-    String(t.counter || "").toLowerCase().includes(q)
-  );
-});
+    const q = tokenSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(t.tokenNumber || "").toLowerCase().includes(q) ||
+      String(t.customerName || "").toLowerCase().includes(q) ||
+      String(t.phone || "").toLowerCase().includes(q) ||
+      String(t.service || "").toLowerCase().includes(q) ||
+      String(t.counter || "").toLowerCase().includes(q)
+    );
+  })
+  .sort((a, b) => {
+    const order = { Waiting: 0, Serving: 1, "On Hold": 2, Completed: 3, Cancelled: 4 };
+    return (order[a.status] ?? 9) - (order[b.status] ?? 9);
+  });
 
 const visibleTokens = filteredTokens.slice(0, tokenVisibleLimit);
 const tokensHasMore = visibleTokens.length < filteredTokens.length;
@@ -1565,6 +1570,14 @@ return (
                 )}
                 <button
                   type="button"
+                  className="adm-btn adm-btn-secondary"
+                  disabled={!shopQueueOpen}
+                  onClick={() => setShowWalkinModal(true)}
+                >
+                  + Issue Walk-in
+                </button>
+                <button
+                  type="button"
                   className="adm-btn adm-btn-primary"
                   disabled={!joinedCounter || isCallingNext || !hasAnyQueueWork}
                   onClick={handleStaffCallNext}
@@ -1572,86 +1585,6 @@ return (
                   {isCallingNext ? "Calling..." : "Call Next Token →"}
                 </button>
               </div>
-            </div>
-
-            {/* Issue Walk-in Customer Token (POST /shops/{shop_id}/tokens) */}
-            <div className="adm-card" style={{ padding: "16px 20px", marginBottom: "18px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: "15px", color: "var(--adm-text)" }}>
-                    Issue Walk-in Token
-                  </h2>
-                  <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--adm-text-muted)" }}>
-                    Register a walk-in visitor directly into {shopName}&apos;s live queue.
-                  </p>
-                </div>
-              </div>
-              <form
-                onSubmit={handleIssueWalkinSubmit}
-                style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}
-              >
-                <input
-                  type="text"
-                  className="adm-input"
-                  style={{ flex: "1 1 180px", height: "36px" }}
-                  placeholder="Guest Name * (min 2 chars)"
-                  minLength={2}
-                  maxLength={100}
-                  required
-                  value={walkinName}
-                  onChange={(e) => setWalkinName(e.target.value)}
-                />
-                <input
-                  type="tel"
-                  className="adm-input"
-                  style={{ flex: "1 1 150px", height: "36px" }}
-                  placeholder="Phone (optional 10 digits)"
-                  value={walkinPhone}
-                  onChange={(e) => setWalkinPhone(e.target.value)}
-                />
-                {shopServices.length > 0 ? (
-                  <select
-                    className="adm-toolbar-select"
-                    value={resolvedWalkinServiceId}
-                    onChange={(e) => setWalkinServiceId(e.target.value)}
-                    required
-                    aria-label="Select service for walk-in token"
-                  >
-                    {shopServices.map((srv) => (
-                      <option key={srv.serviceId} value={srv.serviceId}>
-                        {srv.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="number"
-                    min="1"
-                    className="adm-input"
-                    style={{ width: "135px", height: "36px" }}
-                    placeholder="Service ID *"
-                    value={resolvedWalkinServiceId}
-                    onChange={(e) => setWalkinServiceId(e.target.value)}
-                    required
-                  />
-                )}
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", color: "var(--adm-text-secondary)", cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={walkinPriority}
-                    onChange={(e) => setWalkinPriority(e.target.checked)}
-                  />
-                  <span>Priority</span>
-                </label>
-                <button
-                  type="submit"
-                  className="adm-btn adm-btn-primary adm-btn-sm"
-                  style={{ height: "36px" }}
-                  disabled={!shopQueueOpen || isIssuingWalkin}
-                >
-                  {!shopQueueOpen ? "Queue Closed" : isIssuingWalkin ? "Issuing..." : "+ Issue Walk-in"}
-                </button>
-              </form>
             </div>
 
             {/* Step 1: Counter Check-In Cards */}
@@ -2224,6 +2157,137 @@ return (
               )}
                   </main>
                 </div >
+
+                {/* Issue Walk-in Token Popup Modal */}
+                {showWalkinModal && (
+                  <div
+                    className="own-modal-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="staff-walkin-modal-title"
+                  >
+                    <div className="own-modal-card" style={{ maxWidth: "520px" }}>
+                      <div className="own-modal-head">
+                        <div className="own-card-title-row">
+                          <span className="own-step-badge">🎫</span>
+                          <div>
+                            <h2 id="staff-walkin-modal-title" className="own-section-title" style={{ fontSize: "16px", margin: 0 }}>
+                              Issue Walk-in Token
+                            </h2>
+                            <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--adm-text-muted)" }}>
+                              Register a walk-in visitor directly into {shopName}&apos;s live queue.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="own-modal-close"
+                          aria-label="Close popup"
+                          onClick={() => setShowWalkinModal(false)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleIssueWalkinSubmit}>
+                        <div className="own-modal-body">
+                          <div className="own-modal-grid">
+                            <div className="adm-field">
+                              <label className="adm-label">
+                                Guest Name <span className="req">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                className="adm-input"
+                                placeholder="e.g. Rahul Mondal (min 2 chars)"
+                                minLength={2}
+                                maxLength={100}
+                                required
+                                value={walkinName}
+                                onChange={(e) => setWalkinName(e.target.value)}
+                              />
+                            </div>
+
+                            <div className="adm-field">
+                              <label className="adm-label">Phone (Optional)</label>
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                maxLength={10}
+                                className="adm-input"
+                                placeholder="10-digit mobile"
+                                value={walkinPhone}
+                                onChange={(e) => setWalkinPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="adm-field">
+                            <label className="adm-label">
+                              Service <span className="req">*</span>
+                            </label>
+                            {shopServices.length > 0 ? (
+                              <select
+                                className="adm-select"
+                                value={resolvedWalkinServiceId}
+                                onChange={(e) => setWalkinServiceId(e.target.value)}
+                                required
+                              >
+                                {shopServices.map((srv) => (
+                                  <option key={srv.serviceId} value={srv.serviceId}>
+                                    {srv.name}
+                                    {srv.price ? ` (₹${srv.price})` : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="number"
+                                min="1"
+                                className="adm-input"
+                                placeholder="Enter Service ID *"
+                                value={resolvedWalkinServiceId}
+                                onChange={(e) => setWalkinServiceId(e.target.value)}
+                                required
+                              />
+                            )}
+                          </div>
+
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--adm-text-secondary)", cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={walkinPriority}
+                              onChange={(e) => setWalkinPriority(e.target.checked)}
+                            />
+                            <span>Priority / Senior Citizen Token</span>
+                          </label>
+                        </div>
+
+                        <div className="own-modal-footer">
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn-secondary"
+                            onClick={() => setShowWalkinModal(false)}
+                            disabled={isIssuingWalkin}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="adm-btn adm-btn-primary"
+                            disabled={!shopQueueOpen || isIssuingWalkin}
+                          >
+                            {!shopQueueOpen
+                              ? "Queue Closed"
+                              : isIssuingWalkin
+                              ? "Issuing..."
+                              : "+ Issue Walk-in Token"}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
               </div >
               );
 }
