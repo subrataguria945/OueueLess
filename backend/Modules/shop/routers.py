@@ -44,6 +44,7 @@ from .utility import (
     generate_cloudinary_signature,
     get_shop_slots,
     get_shop_public_staff,
+    get_nearby_shops,
 )
 
 router = APIRouter()
@@ -246,6 +247,37 @@ def search_open_shops_route(
 ):
     shops = search_open_shops(location, search)
     return {"status": "success", "shops": shops}
+
+
+@router.get("/nearby")
+def get_nearby_shops_route(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    radius_km: float | None = Query(default=None, gt=0),
+    search: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    response = get_nearby_shops(
+        latitude=latitude,
+        longitude=longitude,
+        radius_km=radius_km,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch nearby shops."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
 
 
 # Get shop details by id
