@@ -290,8 +290,8 @@ export function CustomerProvider({ children }) {
 
   // ── 10. Modals Management ─────────────────────────────────────────
   const [bookModalOpen, setBookModalOpen] = useState(false);
-  const [selectedShopForBooking, setSelectedShopForBooking] = useState(null);
-  const [selectedDateForBooking, setSelectedDateForBooking] = useState(null);
+  const [selectedShopForBooking] = useState(null);
+  const [selectedDateForBooking] = useState(null);
 
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [selectedTokenForQr, setSelectedTokenForQr] = useState(null);
@@ -306,9 +306,13 @@ export function CustomerProvider({ children }) {
       showToast("No registered shops available to book right now.", "error");
       return;
     }
-    setSelectedShopForBooking(target);
-    setSelectedDateForBooking(date || new Date().toISOString().split("T")[0]);
-    setBookModalOpen(true);
+    navigate(`/shop/${target.id}`, {
+      state: {
+        shop: target,
+        selectedDate: date || new Date().toISOString().split("T")[0],
+        scrollToBook: true,
+      },
+    });
   };
 
   const openQrModal = (token = null) => {

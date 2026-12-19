@@ -6,6 +6,8 @@
 // Handles BOTH: registering brand new Google users, and logging in existing users!
 // ==========================================================================
 
+import { resolveBackendUrl } from "./apiClient";
+
 export const GOOGLE_AUTH_API_URL =
   import.meta.env.VITE_GOOGLE_AUTH_API_URL ||
   "https://queueless-backend-b2qh.onrender.com/auth/google";
@@ -51,7 +53,7 @@ export async function syncGoogleUserWithDatabase(googleUser) {
 
   try {
     // Call official backend Google Auth endpoint: POST /auth/google
-    const res = await fetch(GOOGLE_AUTH_API_URL, {
+    const res = await fetch(resolveBackendUrl(GOOGLE_AUTH_API_URL), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

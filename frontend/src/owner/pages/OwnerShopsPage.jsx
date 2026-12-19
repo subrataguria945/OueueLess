@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useOwner } from "../useOwner";
 import { ShopImage } from "../../ShopAvatar";
-import { OwnerShopModal } from "../components/OwnerShopModal";
 
 export function OwnerShopsPage() {
   const navigate = useNavigate();
@@ -11,8 +10,6 @@ export function OwnerShopsPage() {
     isShopsLoading,
     shopsError,
     fetchOwnerShops,
-    createShop,
-    updateShop,
     toggleShopQueueOpen,
     togglingShopId,
     deactivateShop,
@@ -26,8 +23,6 @@ export function OwnerShopsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [viewMode, setViewMode] = useState(() => localStorage.getItem("ql_owner_shops_view") || "grid");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingShop, setEditingShop] = useState(null);
 
   const handleSetViewMode = (mode) => {
     setViewMode(mode);
@@ -59,14 +54,6 @@ export function OwnerShopsPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const handleSaveModal = async (form) => {
-    if (editingShop) {
-      await updateShop(editingShop.id, form);
-    } else {
-      await createShop(form);
-    }
-  };
-
   return (
     <div className={`adm-page-body ${viewMode === "table" ? "adm-table-page-body" : ""}`}>
       <div
@@ -88,10 +75,7 @@ export function OwnerShopsPage() {
         <button
           type="button"
           className="adm-btn adm-btn-primary"
-          onClick={() => {
-            setEditingShop(null);
-            setModalOpen(true);
-          }}
+          onClick={() => navigate("/owner/shops/new")}
         >
           + Add New Shop
         </button>
@@ -216,10 +200,7 @@ export function OwnerShopsPage() {
             <button
               type="button"
               className="adm-btn adm-btn-primary"
-              onClick={() => {
-                setEditingShop(null);
-                setModalOpen(true);
-              }}
+              onClick={() => navigate("/owner/shops/new")}
             >
               + Add Your First Shop
             </button>
@@ -313,10 +294,7 @@ export function OwnerShopsPage() {
                           <button
                             type="button"
                             className="adm-btn adm-btn-sm adm-btn-secondary"
-                            onClick={() => {
-                              setEditingShop(shop);
-                              setModalOpen(true);
-                            }}
+                            onClick={() => navigate(`/owner/shops/${shop.id}/edit`)}
                           >
                             Edit
                           </button>
@@ -433,10 +411,7 @@ export function OwnerShopsPage() {
                       <button
                         type="button"
                         className="adm-btn adm-btn-secondary adm-btn-sm"
-                        onClick={() => {
-                          setEditingShop(shop);
-                          setModalOpen(true);
-                        }}
+                        onClick={() => navigate(`/owner/shops/${shop.id}/edit`)}
                       >
                         Edit
                       </button>
@@ -476,16 +451,6 @@ export function OwnerShopsPage() {
             );
           })}
         </div>
-      )}
-
-      {modalOpen && (
-        <OwnerShopModal
-          key={editingShop?.id || "new-shop"}
-          isOpen={modalOpen}
-          onClose={() => setModalOpen(false)}
-          editingShop={editingShop}
-          onSave={handleSaveModal}
-        />
       )}
     </div>
   );

@@ -3,38 +3,42 @@ import { useNavigate } from "react-router";
 import { CustomerHome } from "./CustomerHome";
 import { checkIsAdmin, checkIsOwner, checkIsStaff } from "./authRole";
 
+function getNonCustomerRedirectTarget() {
+  const token =
+    localStorage.getItem("token") ||
+    localStorage.getItem("ql_admin_token") ||
+    sessionStorage.getItem("token");
+
+  if (!token) return null;
+
+  const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
+  let user = null;
+  try {
+    user = JSON.parse(userStr);
+  } catch {
+    // Ignore malformed user JSON
+  }
+
+  const role = localStorage.getItem("role") || sessionStorage.getItem("role") || user?.role;
+  if (checkIsAdmin({ user, role, token, email: user?.email })) return "/admin";
+  if (checkIsOwner({ user, role, token, email: user?.email })) return "/owner";
+  if (checkIsStaff({ user, role, token, email: user?.email })) return "/staff";
+  return null;
+}
+
 export default function App() {
   const navigate = useNavigate();
+  const redirectTarget = getNonCustomerRedirectTarget();
 
   useEffect(() => {
-    const token =
-      localStorage.getItem("token") ||
-      localStorage.getItem("ql_admin_token") ||
-      sessionStorage.getItem("token");
-
-    const userStr = localStorage.getItem("user") || sessionStorage.getItem("user");
-    let user = null;
-    try {
-      user = JSON.parse(userStr);
-    } catch {}
-
-    const role = localStorage.getItem("role") || sessionStorage.getItem("role") || user?.role;
-
-    if (token) {
-      if (checkIsAdmin({ user, role, token, email: user?.email })) {
-        navigate("/admin", { replace: true });
-        return;
-      }
-      if (checkIsOwner({ user, role, token, email: user?.email })) {
-        navigate("/owner", { replace: true });
-        return;
-      }
-      if (checkIsStaff({ user, role, token, email: user?.email })) {
-        navigate("/staff", { replace: true });
-        return;
-      }
+    if (redirectTarget) {
+      navigate(redirectTarget, { replace: true });
     }
-  }, [navigate]);
+  }, [navigate, redirectTarget]);
+
+  if (redirectTarget) {
+    return null;
+  }
 
   return <CustomerHome />;
 }

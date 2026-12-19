@@ -177,6 +177,68 @@
   flex-shrink: 0;
 }
 
+.ql-email-suggest-wrap {
+  position: relative;
+}
+
+.ql-email-suggestions-menu {
+  position: absolute;
+  top: calc(100% - 8px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.ql-email-suggestion-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ql-email-suggestion-row:last-child {
+  border-bottom: none;
+}
+
+.ql-email-suggestion-btn {
+  flex: 1;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ql-email-suggestion-btn:hover {
+  background: #eff6ff;
+  color: #1665d8;
+}
+
+.ql-email-suggestion-remove {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.ql-email-suggestion-remove:hover {
+  color: #ef4444;
+}
+
 .ql-input-group input {
   flex: 1;
   border: none;
@@ -190,6 +252,10 @@
   padding: 0;
   box-sizing: border-box;
   font-family: inherit;
+  cursor: text !important;
+  caret-color: auto !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
 }
 
 .ql-input-group input::placeholder {
@@ -640,4 +706,53 @@
     height: 42px;
     font-size: 14px;
   }
+}
+
+/* ── TEMP DEMO LOGIN BAR (DELETE AFTER TESTING) ──────────────────────── */
+.ql-demo-box {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+}
+
+.ql-demo-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  text-align: center;
+  margin-bottom: 9px;
+}
+
+.ql-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ql-demo-btn {
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.ql-demo-btn:hover {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  transform: translateY(-1px);
 }

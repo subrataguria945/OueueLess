@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
-import { authFetch, clearTokens, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError } from "../apiClient";
+import { authFetch, clearTokens, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError, resolveBackendUrl } from "../apiClient";
 import { resolveShopImage } from "../shopUtils";
 import { parseWktPoint } from "../locationUtils";
 import {
@@ -1306,7 +1306,7 @@ export function AdminProvider({ children }) {
   const handleLogout = () => {
     const token = getAccessToken();
     if (token) {
-      fetch(`${API_BASE_URL}/auth/logout`, {
+      fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});

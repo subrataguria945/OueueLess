@@ -5,7 +5,7 @@
 // - POST /auth/register/verify   (Verifies OTP & creates user in database)
 // ==========================================================================
 
-import { formatApiError } from "./apiClient";
+import { formatApiError, resolveBackendUrl } from "./apiClient";
 
 const BACKEND_BASE_URL =
   import.meta.env.VITE_BACKEND_URL ||
@@ -26,7 +26,7 @@ export const SIGNUP_VERIFY_API_URL =
  */
 export function warmupBackendServer() {
   try {
-    fetch(`${BACKEND_BASE_URL}/`, { method: "GET", mode: "cors" })
+    fetch(resolveBackendUrl(`${BACKEND_BASE_URL}/`), { method: "GET", mode: "cors" })
       .then((res) => res.json())
       .then((data) => {
         console.log("⚡ QueueLess Backend Server Active:", data?.message || "Awake");
@@ -59,7 +59,7 @@ export async function initiateSignup({ fullname, email, phone, user_role = 2 }) 
   if (!cleanPhone || cleanPhone.length !== 10) throw new Error("Please enter a valid 10-digit phone number.");
 
   try {
-    let response = await fetch(SIGNUP_INITIATE_API_URL, {
+    let response = await fetch(resolveBackendUrl(SIGNUP_INITIATE_API_URL), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -72,7 +72,7 @@ export async function initiateSignup({ fullname, email, phone, user_role = 2 }) 
     // Fallback if legacy route is expected
     if (!response.ok && response.status === 404) {
       try {
-        const fallbackRes = await fetch(`${BACKEND_BASE_URL}/user/register/initiate`, {
+        const fallbackRes = await fetch(resolveBackendUrl(`${BACKEND_BASE_URL}/user/register/initiate`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -140,7 +140,7 @@ export async function verifySignupOtp({ signup_token, otp, password }) {
   }
 
   try {
-    let response = await fetch(SIGNUP_VERIFY_API_URL, {
+    let response = await fetch(resolveBackendUrl(SIGNUP_VERIFY_API_URL), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -153,7 +153,7 @@ export async function verifySignupOtp({ signup_token, otp, password }) {
     // Fallback if legacy route is expected
     if (!response.ok && response.status === 404) {
       try {
-        const fallbackRes = await fetch(`${BACKEND_BASE_URL}/user/register/verify`, {
+        const fallbackRes = await fetch(resolveBackendUrl(`${BACKEND_BASE_URL}/user/register/verify`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

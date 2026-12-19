@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { resolveBackendUrl } from "./apiClient";
 
 const FORGOT_PASSWORD_API_URL =
   import.meta.env.VITE_FORGOT_PASSWORD_API_URL ||
@@ -158,7 +159,7 @@ export function ForgotPasswordModal({
     setIsLoading(true);
 
     try {
-      const res = await fetch(FORGOT_PASSWORD_API_URL, {
+      const res = await fetch(resolveBackendUrl(FORGOT_PASSWORD_API_URL), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail }),
@@ -217,7 +218,7 @@ export function ForgotPasswordModal({
     setIsLoading(true);
 
     try {
-      const res = await fetch(FORGOT_PASSWORD_API_URL, {
+      const res = await fetch(resolveBackendUrl(FORGOT_PASSWORD_API_URL), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail }),
@@ -305,7 +306,7 @@ export function ForgotPasswordModal({
     setIsLoading(true);
 
     try {
-      const res = await fetch(RESET_PASSWORD_API_URL, {
+      const res = await fetch(resolveBackendUrl(RESET_PASSWORD_API_URL), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

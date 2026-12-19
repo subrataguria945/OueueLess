@@ -78,14 +78,87 @@ export async function reverseGeocodeCoords(lat, lng) {
   return { city, state, pincode, address };
 }
 
-export async function searchPlaces(query) {
+export async function searchPlaces(query, biasCenter = null) {
   const q = String(query || "").trim();
   if (!q) return [];
-  const data = await fetchJsonWithTimeout(
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&accept-language=en&q=${encodeURIComponent(q)}`,
-    9000
-  );
-  return Array.isArray(data) ? data : [];
+
+  const biasLat = Number(biasCenter?.lat);
+  const biasLng = Number(biasCenter?.lng);
+  const hasBias = Number.isFinite(biasLat) && Number.isFinite(biasLng);
+
+  const photonParams = new URLSearchParams({
+    q,
+    limit: "6",
+    lang: "en",
+  });
+  if (hasBias) {
+    photonParams.set("lat", String(biasLat));
+    photonParams.set("lon", String(biasLng));
+  }
+
+  const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&accept-language=en&q=${encodeURIComponent(q)}`;
+  const photonUrl = `https://photon.komoot.io/api/?${photonParams.toString()}`;
+
+  const [photonRes, nomRes] = await Promise.allSettled([
+    fetchJsonWithTimeout(photonUrl, 6500),
+    fetchJsonWithTimeout(nominatimUrl, 7500),
+  ]);
+
+  const combined = [];
+  const seen = new Set();
+
+  const addCandidate = (item) => {
+    const latNum = Number(item.lat);
+    const lonNum = Number(item.lon);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return;
+    const key = `${latNum.toFixed(4)}_${lonNum.toFixed(4)}_${String(item.display_name || "").slice(0, 24).toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    combined.push({
+      ...item,
+      lat: latNum,
+      lon: lonNum,
+    });
+  };
+
+  if (photonRes.status === "fulfilled" && Array.isArray(photonRes.value?.features)) {
+    photonRes.value.features.forEach((feat, idx) => {
+      const coords = feat?.geometry?.coordinates;
+      const props = feat?.properties || {};
+      if (!Array.isArray(coords) || coords.length < 2) return;
+      const parts = [
+        props.name,
+        props.street,
+        props.locality || props.district,
+        props.city || props.town || props.county,
+        props.state,
+        props.postcode,
+        props.country,
+      ].filter(Boolean);
+      const uniqueParts = [...new Set(parts.map((p) => String(p).trim()))];
+      const display = uniqueParts.join(", ");
+      if (!display) return;
+      addCandidate({
+        place_id: `photon-${props.osm_id || idx}-${coords[1]}-${coords[0]}`,
+        display_name: display,
+        lat: coords[1],
+        lon: coords[0],
+      });
+    });
+  }
+
+  if (nomRes.status === "fulfilled" && Array.isArray(nomRes.value)) {
+    nomRes.value.forEach((item, idx) => {
+      addCandidate({
+        place_id: item.place_id || `nom-${idx}`,
+        display_name: item.display_name,
+        lat: item.lat,
+        lon: item.lon,
+      });
+    });
+  }
+
+  return combined.slice(0, 8);
 }
 
 /**

@@ -1,8 +1,10 @@
-import { StrictMode } from 'react'
+import { Component } from 'react';
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import { BrowserRouter, Route, Routes } from "react-router";
 import { CustomerHome } from './CustomerHome.jsx';
+import { CustomerSearchPage } from './CustomerSearchPage.jsx';
+import { CustomerShopDetailsPage } from './CustomerShopDetailsPage.jsx';
 import { CustomerPortal } from './CustomerPortal.jsx';
 import { CustomerProfilePage } from './CustomerProfilePage.jsx';
 import { Login } from './Login.jsx';
@@ -11,9 +13,11 @@ import { AdminDashboard } from './AdminDashboard.jsx';
 import { OwnerDashboard } from './OwnerDashboard.jsx';
 import { StaffDashboard } from './staff/StaffDashboard.jsx';
 import { warmupBackendServer } from './authApi';
+import { preloadCustomerShops } from './shopUtils';
 
-// ⚡ Wake up Render backend immediately on app launch so it's awake before user submits forms
+// ⚡ Wake up Render backend & preload shops immediately on app launch before first page renders
 warmupBackendServer();
+preloadCustomerShops();
 
 // Periodically keep server warm every 12 minutes while user has the tab open
 setInterval(() => {
@@ -82,6 +86,9 @@ createRoot(document.getElementById('root')).render(
                 <Route path="/home" element={<CustomerHome />}></Route>
                 <Route path="/landing" element={<CustomerHome />}></Route>
                 <Route path="/customer" element={<CustomerHome />}></Route>
+                <Route path="/search" element={<CustomerSearchPage />}></Route>
+                <Route path="/shop/:shopId" element={<CustomerShopDetailsPage />}></Route>
+                <Route path="/shops/:shopId" element={<CustomerShopDetailsPage />}></Route>
                 <Route path="/customer/profile" element={<CustomerProfilePage />}></Route>
                 <Route path="/profile" element={<CustomerProfilePage />}></Route>
                 <Route path="/customer/*" element={<CustomerPortal />}></Route>

@@ -10,25 +10,60 @@ export function InfiniteScrollSentinel({
   asTableRow = false,
   colSpan = 8,
   loadedCount = 0,
+  batchSize = 10,
 }) {
   const sentinelRef = useRef(null);
+  const triggeredRef = useRef(false);
 
   useEffect(() => {
+    triggeredRef.current = false;
     if (!hasMore || isLoadingMore || typeof onLoadMore !== "function") return;
     const node = sentinelRef.current;
     if (!node) return;
 
+    let rafId = null;
+    const fireLoadMore = () => {
+      if (triggeredRef.current) return;
+      triggeredRef.current = true;
+      onLoadMore();
+    };
+
+    const checkPosition = () => {
+      if (triggeredRef.current) return;
+      const rect = node.getBoundingClientRect();
+      if (rect.top <= (window.innerHeight || document.documentElement.clientHeight) + 220) {
+        fireLoadMore();
+      }
+    };
+
+    const handleScrollOrResize = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        checkPosition();
+      });
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          onLoadMore();
+          fireLoadMore();
         }
       },
-      { root: null, rootMargin: "160px", threshold: 0 }
+      { root: null, rootMargin: "220px", threshold: 0 }
     );
 
     observer.observe(node);
-    return () => observer.disconnect();
+    window.addEventListener("scroll", handleScrollOrResize, { passive: true, capture: true });
+    window.addEventListener("resize", handleScrollOrResize, { passive: true });
+    handleScrollOrResize();
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("resize", handleScrollOrResize);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, [hasMore, isLoadingMore, onLoadMore, loadedCount]);
 
   if (!hasMore && !isLoadingMore) return null;
@@ -39,7 +74,7 @@ export function InfiniteScrollSentinel({
         <td colSpan={colSpan} style={{ textAlign: "center", padding: isLoadingMore ? "12px" : "2px", borderBottom: "none" }}>
           {isLoadingMore && (
             <span style={{ fontSize: "12px", color: "var(--adm-text-muted)" }}>
-              Loading next 10...
+              Loading next {batchSize}...
             </span>
           )}
         </td>
@@ -59,7 +94,7 @@ export function InfiniteScrollSentinel({
         color: "var(--adm-text-muted)",
       }}
     >
-      {isLoadingMore ? <span key="loading-more">Loading next 10...</span> : null}
+      {isLoadingMore ? <span key="loading-more">Loading next {batchSize}...</span> : null}
     </div>
   );
 }
@@ -75,6 +110,7 @@ export function InfiniteScrollFooter({
   onLoadMore,
   itemLabel = "items",
   className = "adm-table-footer",
+  batchSize = 10,
 }) {
   const effectiveTotal = Math.max(loadedCount, totalCount || 0);
 
@@ -94,7 +130,7 @@ export function InfiniteScrollFooter({
 
       <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
         {isLoadingMore ? (
-          <span className="adm-text-muted">Loading next 10...</span>
+          <span className="adm-text-muted">Loading next {batchSize}...</span>
         ) : hasMore ? (
           <>
             <span className="adm-text-muted">Scroll down for more</span>
@@ -103,7 +139,7 @@ export function InfiniteScrollFooter({
               className="adm-page-btn"
               onClick={onLoadMore}
             >
-              Load 10 more
+              Load {batchSize} more
             </button>
           </>
         ) : loadedCount > 0 ? (

@@ -1175,6 +1175,12 @@ body {
   font-family: inherit;
 }
 
+.adm-root .adm-search-input:focus,
+.adm-root .adm-search-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .adm-search-clear {
   background: transparent;
   border: none;

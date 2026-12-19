@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { useOwner } from "../useOwner";
 import { ShopImage } from "../../ShopAvatar";
-import { OwnerShopModal } from "../components/OwnerShopModal";
 import { OwnerShopOperationsPanel } from "../components/OwnerShopOperationsPanel";
 import { API_BASE_URL, authFetch } from "../../apiClient";
 import { formatWktPoint } from "../../locationUtils";
@@ -14,8 +13,8 @@ export function OwnerShopDetailPage() {
     shops,
     isShopsLoading,
     queueByShop,
+    servicesByShop,
     fetchShopTokens,
-    updateShop,
     toggleShopQueueOpen,
     togglingShopId,
     deactivateShop,
@@ -25,7 +24,6 @@ export function OwnerShopDetailPage() {
 
   const [apiDetail, setApiDetail] = useState(null);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
-  const [editModalOpen, setEditModalOpen] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -116,11 +114,14 @@ export function OwnerShopDetailPage() {
       }
     : null;
 
+  const contextServices = shop?.id ? servicesByShop[String(shop.id)] || [] : [];
   const rawServices =
-    (Array.isArray(apiDetail?.raw?.data?.services) && apiDetail.raw.data.services) ||
-    (Array.isArray(apiDetail?.raw?.services) && apiDetail.raw.services) ||
-    (Array.isArray(rawDetail?.services) && rawDetail.services) ||
-    [];
+    contextServices.length > 0
+      ? contextServices
+      : (Array.isArray(apiDetail?.raw?.data?.services) && apiDetail.raw.data.services) ||
+        (Array.isArray(apiDetail?.raw?.services) && apiDetail.raw.services) ||
+        (Array.isArray(rawDetail?.services) && rawDetail.services) ||
+        [];
 
   if ((isShopsLoading || isDetailLoading) && !shop) {
     return (
@@ -196,7 +197,7 @@ export function OwnerShopDetailPage() {
           <button
             type="button"
             className="adm-btn adm-btn-secondary adm-btn-sm"
-            onClick={() => setEditModalOpen(true)}
+            onClick={() => navigate(`/owner/shops/${shop.id}/edit`)}
           >
             Edit Shop
           </button>
@@ -348,18 +349,42 @@ export function OwnerShopDetailPage() {
 
           {rawServices.length > 0 && (
             <div style={{ marginTop: "18px", paddingTop: "14px", borderTop: "1px solid var(--adm-border)" }}>
-              <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--adm-text)", marginBottom: "8px" }}>
-                Registered Services ({rawServices.length})
+              <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--adm-text)", marginBottom: "10px" }}>
+                Services &amp; Pricing ({rawServices.length})
               </div>
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 {rawServices.map((srv, idx) => {
-                  const label =
-                    typeof srv === "string"
-                      ? srv
-                      : srv?.service_name || srv?.name || srv?.title || `Service #${srv?.service_id ?? idx + 1}`;
+                  const isStr = typeof srv === "string";
+                  const label = isStr
+                    ? srv
+                    : srv?.service_name || srv?.name || srv?.title || `Service #${srv?.service_id ?? srv?.serviceId ?? idx + 1}`;
+                  const mins = !isStr ? srv?.estimatedTimeMin ?? srv?.estimated_time_min ?? null : null;
+                  const priceRaw = !isStr ? srv?.price ?? srv?.service_price : null;
+                  const priceNum = priceRaw !== null && priceRaw !== undefined && String(priceRaw) !== "" ? Number(priceRaw) : null;
+                  const priceLabel =
+                    priceNum === null || !Number.isFinite(priceNum)
+                      ? null
+                      : priceNum === 0
+                      ? "Free"
+                      : `₹${priceNum.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+                  const isPaused = !isStr && (srv?.isActive === false || srv?.is_active === false);
+
                   return (
-                    <span key={srv?.service_id ?? srv?.id ?? `srv-${idx}`} className="adm-badge adm-badge-neutral">
-                      {label}
+                    <span
+                      key={srv?.serviceId ?? srv?.service_id ?? srv?.id ?? `srv-${idx}`}
+                      className={`adm-badge ${isPaused ? "adm-badge-neutral" : "adm-badge-success"}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "5px 10px",
+                        fontSize: "12px",
+                        opacity: isPaused ? 0.65 : 1,
+                      }}
+                    >
+                      <strong>{label}</strong>
+                      {mins ? <span>• {mins}m</span> : null}
+                      {priceLabel ? <span>• {priceLabel}</span> : null}
                     </span>
                   );
                 })}
@@ -408,16 +433,6 @@ export function OwnerShopDetailPage() {
       </div>
 
       <OwnerShopOperationsPanel shopId={shop.id} />
-
-      {editModalOpen && (
-        <OwnerShopModal
-          key={`detail-edit-${shop.id}`}
-          isOpen={editModalOpen}
-          onClose={() => setEditModalOpen(false)}
-          editingShop={shop}
-          onSave={(form) => updateShop(shop.id, form)}
-        />
-      )}
     </div>
   );
 }

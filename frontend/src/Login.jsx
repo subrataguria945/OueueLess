@@ -5,7 +5,10 @@ import { EmailOtpModal } from "./EmailOtpModal";
 import { initiateSignup, verifySignupOtp } from "./authApi";
 import { triggerGoogleSignIn } from "./googleAuth";
 import { checkIsAdmin, checkIsOwner, checkIsStaff, decodeJwt, formatName } from "./authRole";
-import { clearTokens, clearCustomerSession, formatApiError } from "./apiClient";
+import { authFetch, clearTokens, clearCustomerSession, formatApiError, resolveBackendUrl, safeStoreUserRecord } from "./apiClient";
+import { fetchCustomerShops } from "./shopUtils";
+import { fetchCustomerBookingsFromApi, fetchCustomerProfileFromApi } from "./customer/customerApi";
+import { QueueLessLoader } from "./components/QueueLessLoader";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
@@ -43,12 +46,29 @@ export function Login({
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [allowLoginAutofill, setAllowLoginAutofill] = useState(false);
+  const [recentLoginEmails, setRecentLoginEmails] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("ql_recent_login_emails") || "[]");
+      return Array.isArray(saved) ? saved.filter((item) => typeof item === "string" && item.includes("@")) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showEmailSuggestions, setShowEmailSuggestions] = useState(false);
+  const emailSuggestWrapRef = useRef(null);
   const [isLoginLoading, setIsLoginLoading] = useState(false);
+  const [preloadStatus, setPreloadStatus] = useState("");
   const [isForgotLoading, setIsForgotLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginSuccess, setLoginSuccess] = useState("");
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const forgotTimerRef = useRef(null);
+
+  // Silently wake up Render backend while user is on the Login screen
+  useEffect(() => {
+    fetch(resolveBackendUrl(`${API_BASE}/`), { method: "GET" }).catch(() => {});
+  }, []);
 
   /* ── Register Form State ───────────────────────────── */
   const [regName, setRegName] = useState("");
@@ -103,6 +123,17 @@ export function Login({
   };
 
   useEffect(() => {
+    if (!showEmailSuggestions) return;
+    const handleOutside = (e) => {
+      if (emailSuggestWrapRef.current && !emailSuggestWrapRef.current.contains(e.target)) {
+        setShowEmailSuggestions(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showEmailSuggestions]);
+
+  useEffect(() => {
     return () => {
       if (forgotTimerRef.current) clearTimeout(forgotTimerRef.current);
     };
@@ -146,6 +177,7 @@ export function Login({
 
   const handleSwitchToLogin = () => {
     setMode("login");
+    setAllowLoginAutofill(false);
     setLoginError("");
     window.history.replaceState(null, "", "/login");
     if (onSwitchToLogin) onSwitchToLogin();
@@ -182,7 +214,7 @@ export function Login({
     setIsForgotLoading(true);
 
     try {
-      const response = await fetch(FORGOT_PASSWORD_API_URL, {
+      const response = await fetch(resolveBackendUrl(FORGOT_PASSWORD_API_URL), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail }),
@@ -258,12 +290,14 @@ export function Login({
       } catch {}
       const storedRole = localStorage.getItem("role") || sessionStorage.getItem("role") || storedUser?.role;
 
-      if (checkIsAdmin({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
-        window.location.href = "/admin";
-      } else if (checkIsOwner({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
-        window.location.href = "/owner";
-      } else {
-        window.location.href = "/";
+      if (storedUser) {
+        if (checkIsAdmin({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
+          window.location.href = "/admin";
+        } else if (checkIsOwner({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
+          window.location.href = "/owner";
+        } else {
+          window.location.href = "/";
+        }
       }
     }
   }, []);
@@ -374,18 +408,46 @@ export function Login({
     });
   };
 
+  // ── TEMP DEMO LOGIN (DELETE AFTER TESTING) ─────────────────────────
+  const DEMO_LOGIN_ACCOUNTS = {
+    owner: { email: "rajesh.owner@example.com", password: "Owner@1234" },
+    staff: { email: "ananya.staff@example.com", password: "Staff@1234" },
+    customer: { email: "sujitkar2005@gmail.com", password: "Sujit@123" },
+  };
+
+  const handleDemoLogin = async (demoType) => {
+    const account = DEMO_LOGIN_ACCOUNTS[demoType];
+    if (!account) return;
+    setLoginEmail(account.email);
+    setLoginPassword(account.password);
+    await performSignIn(account.email, account.password);
+  };
+
   /* ── Regular Email/Password Login ──────────────────── */
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
+    await performSignIn(loginEmail, loginPassword);
+  };
+
+  const runBoundedPreload = async (tasks = [], maxWaitMs = 4500) => {
+    if (!Array.isArray(tasks) || tasks.length === 0) return;
+    await Promise.race([
+      Promise.allSettled(tasks),
+      new Promise((resolve) => setTimeout(resolve, maxWaitMs)),
+    ]);
+  };
+
+  const performSignIn = async (rawEmail, rawPassword) => {
     setLoginError("");
     setLoginSuccess("");
 
-    const cleanEmail = loginEmail.trim().toLowerCase();
+    const cleanEmail = String(rawEmail || "").trim().toLowerCase();
+    const cleanPassword = String(rawPassword || "");
     if (!cleanEmail) {
       setLoginError("Please enter your email address.");
       return;
     }
-    if (!loginPassword) {
+    if (!cleanPassword) {
       setLoginError("Please enter your password.");
       return;
     }
@@ -394,18 +456,42 @@ export function Login({
 
     try {
       console.log(`🔐 [QueueLess Auth] Submitting Customer/User login to official endpoint: ${LOGIN_API_URL}`);
-      const response = await fetch(LOGIN_API_URL, {
+      const response = await fetch(resolveBackendUrl(LOGIN_API_URL), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: cleanEmail,
-          password: loginPassword,
+          password: cleanPassword,
         }),
       });
 
       const data = await response.json().catch(() => ({}));
+      const statusLower = String(data?.status || "").trim().toLowerCase();
+      const hasAccessToken = Boolean(
+        data?.access_token ||
+          data?.token ||
+          data?.accessToken ||
+          data?.jwt ||
+          data?.data?.access_token ||
+          data?.data?.token
+      );
+      const isExplicitLoginFailure =
+        statusLower.includes("fail") ||
+        statusLower === "error" ||
+        String(data?.message || "").startsWith("ERR_");
 
-      if (response.ok) {
+      if (response.ok && !isExplicitLoginFailure && hasAccessToken) {
+        try {
+          const nextRecent = [
+            cleanEmail,
+            ...recentLoginEmails.filter((em) => em.toLowerCase() !== cleanEmail),
+          ].slice(0, 5);
+          setRecentLoginEmails(nextRecent);
+          localStorage.setItem("ql_recent_login_emails", JSON.stringify(nextRecent));
+        } catch {
+          // Ignore storage error
+        }
+
         const token =
           data.access_token ||
           data.token ||
@@ -504,9 +590,17 @@ export function Login({
 
           setIsLoginLoading(false);
           setLoginSuccess(`Shop Owner login successful! Welcome, ${ownerFullname}`);
-          setTimeout(() => {
-            window.location.href = "/owner";
-          }, 600);
+          setPreloadStatus("Loading your shops & owner dashboard...");
+          const ownerPreloads = [authFetch(`${API_BASE}/users/me`, { method: "GET" })];
+          if (ownerUser.owner_id) {
+            ownerPreloads.push(
+              authFetch(`${API_BASE}/owners/shops?owner_id=${ownerUser.owner_id}&page=1&limit=50`, {
+                method: "GET",
+              })
+            );
+          }
+          await runBoundedPreload(ownerPreloads, 2000);
+          window.location.href = "/owner";
           return;
         }
 
@@ -616,9 +710,13 @@ export function Login({
 
           setIsLoginLoading(false);
           setLoginSuccess(`Staff login successful! Welcome, ${staffFullname}`);
-          setTimeout(() => {
-            window.location.href = "/staff";
-          }, 600);
+          setPreloadStatus("Loading your shop & live queue...");
+          const staffPreloads = [authFetch(`${API_BASE}/users/me`, { method: "GET" })];
+          if (staffUser.shop_id) {
+            staffPreloads.push(authFetch(`${API_BASE}/shops/${staffUser.shop_id}`, { method: "GET" }));
+          }
+          await runBoundedPreload(staffPreloads, 2000);
+          window.location.href = "/staff";
           return;
         }
 
@@ -703,26 +801,33 @@ export function Login({
             }
           }
 
-          if (userProfileImage) {
-            localStorage.setItem("customerAvatar", userProfileImage);
-          } else {
-            localStorage.removeItem("customerAvatar");
+          try {
+            if (userProfileImage) {
+              localStorage.setItem("customerAvatar", userProfileImage);
+            } else {
+              localStorage.removeItem("customerAvatar");
+            }
+          } catch {
+            // Ignore avatar cache quota failure
           }
 
-          const userPayload = JSON.stringify(customerUser);
           if (rememberMe) {
-            localStorage.setItem("user", userPayload);
-            localStorage.setItem("role", "CUSTOMER");
+            safeStoreUserRecord(localStorage, customerUser, "CUSTOMER");
           } else {
-            sessionStorage.setItem("user", userPayload);
-            sessionStorage.setItem("role", "CUSTOMER");
+            safeStoreUserRecord(sessionStorage, customerUser, "CUSTOMER");
           }
 
           setIsLoginLoading(false);
           setLoginSuccess(`Customer login successful! Welcome, ${userFullname}`);
-          setTimeout(() => {
-            window.location.href = "/";
-          }, 600);
+          setPreloadStatus("Loading nearby shops & your bookings...");
+          await runBoundedPreload(
+            [
+              fetchCustomerShops({ forceRefresh: true }),
+              fetchCustomerBookingsFromApi(),
+            ],
+            2500
+          );
+          window.location.href = "/";
           return;
         }
 
@@ -770,10 +875,21 @@ export function Login({
         let formattedMessage = "Unable to sign in. Please verify your email and password.";
 
         if (
+          lower.includes("err_user_not_found") ||
+          lower.includes("user_not_found") ||
+          lower.includes("not found")
+        ) {
+          formattedMessage = "No account found with this email address.";
+        } else if (
+          lower.includes("err_account_inactive") ||
+          lower.includes("inactive") ||
+          lower.includes("disabled")
+        ) {
+          formattedMessage = "Your account is currently inactive. Please contact administrator.";
+        } else if (
           response.status === 401 ||
           lower.includes("invalid") ||
           lower.includes("incorrect") ||
-          lower.includes("not found") ||
           lower.includes("password")
         ) {
           formattedMessage = "Incorrect email or password. Please try again or use 'Forgot password?'.";
@@ -1196,22 +1312,81 @@ export function Login({
                 {/* Form */}
                 <form onSubmit={handleLoginSubmit} className="ql-form" noValidate>
                   {/* Email Field */}
-                  <div className="ql-input-group">
-                    <span className="ql-input-icon">
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="4" width="20" height="16" rx="2" />
-                        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                      </svg>
-                    </span>
-                    <input
-                      id="ql-input-email"
-                      type="email"
-                      autoComplete="username email"
-                      placeholder="Enter your email address"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      required
-                    />
+                  <div className="ql-email-suggest-wrap" ref={emailSuggestWrapRef}>
+                    <div className="ql-input-group">
+                      <span className="ql-input-icon">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="2" y="4" width="20" height="16" rx="2" />
+                          <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                        </svg>
+                      </span>
+                      <input
+                        id="ql-input-email"
+                        name={allowLoginAutofill ? "email" : "ql_login_email"}
+                        type="email"
+                        autoComplete={allowLoginAutofill ? "username" : "off"}
+                        onPointerDown={() => {
+                          setAllowLoginAutofill(true);
+                          setShowEmailSuggestions(true);
+                        }}
+                        onFocus={() => {
+                          setAllowLoginAutofill(true);
+                          setShowEmailSuggestions(true);
+                        }}
+                        placeholder="Enter your email address"
+                        value={loginEmail}
+                        onChange={(e) => {
+                          setLoginEmail(e.target.value);
+                          setShowEmailSuggestions(true);
+                        }}
+                        required
+                      />
+                    </div>
+
+                    {showEmailSuggestions &&
+                      recentLoginEmails.filter((em) =>
+                        !loginEmail.trim() || em.toLowerCase().includes(loginEmail.trim().toLowerCase())
+                      ).length > 0 && (
+                        <div className="ql-email-suggestions-menu">
+                          {recentLoginEmails
+                            .filter((em) =>
+                              !loginEmail.trim() || em.toLowerCase().includes(loginEmail.trim().toLowerCase())
+                            )
+                            .map((em) => (
+                              <div key={em} className="ql-email-suggestion-row">
+                                <button
+                                  type="button"
+                                  className="ql-email-suggestion-btn"
+                                  onClick={() => {
+                                    setLoginEmail(em);
+                                    setShowEmailSuggestions(false);
+                                    document.getElementById("ql-input-password")?.focus();
+                                  }}
+                                >
+                                  <span>✉️</span>
+                                  <span>{em}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ql-email-suggestion-remove"
+                                  title="Remove saved email"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const filtered = recentLoginEmails.filter((item) => item !== em);
+                                    setRecentLoginEmails(filtered);
+                                    try {
+                                      localStorage.setItem("ql_recent_login_emails", JSON.stringify(filtered));
+                                    } catch {
+                                      // Ignore storage error
+                                    }
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ))}
+                        </div>
+                      )}
                   </div>
 
                   {/* Password Field */}
@@ -1224,8 +1399,11 @@ export function Login({
                     </span>
                     <input
                       id="ql-input-password"
+                      name={allowLoginAutofill ? "password" : "ql_login_password"}
                       type={showLoginPassword ? "text" : "password"}
-                      autoComplete="current-password"
+                      autoComplete={allowLoginAutofill ? "current-password" : "new-password"}
+                      onPointerDown={() => setAllowLoginAutofill(true)}
+                      onFocus={() => setAllowLoginAutofill(true)}
                       placeholder="Enter your password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
@@ -1339,6 +1517,37 @@ export function Login({
                     Create an Account
                   </button>
                 </div>
+
+                {/* ── TEMP DEMO LOGIN (DELETE AFTER TESTING) ── */}
+                <div className="ql-demo-box">
+                  <div className="ql-demo-label">Quick Test Login (No Password)</div>
+                  <div className="ql-demo-grid">
+                    <button
+                      type="button"
+                      className="ql-demo-btn"
+                      disabled={isLoginLoading}
+                      onClick={() => handleDemoLogin("owner")}
+                    >
+                      🏪 Owner
+                    </button>
+                    <button
+                      type="button"
+                      className="ql-demo-btn"
+                      disabled={isLoginLoading}
+                      onClick={() => handleDemoLogin("staff")}
+                    >
+                      🎧 Staff
+                    </button>
+                    <button
+                      type="button"
+                      className="ql-demo-btn"
+                      disabled={isLoginLoading}
+                      onClick={() => handleDemoLogin("customer")}
+                    >
+                      👤 Customer
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1370,6 +1579,15 @@ export function Login({
           </div>
         </div>
       </div>
+
+      {/* Post-Login Preload Loader Overlay */}
+      {preloadStatus && (
+        <QueueLessLoader
+          fullScreen
+          title="Setting up QueueLess..."
+          subtitle={preloadStatus}
+        />
+      )}
 
       {/* Forgot Password Modal */}
       <ForgotPasswordModal

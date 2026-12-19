@@ -1,24 +1,40 @@
 import { useState, useEffect } from "react";
 import { useOwner } from "../useOwner";
+import { ComboManagerSection } from "./ComboManagerSection";
+import { MediaUploaderStrip } from "./MediaUploaderStrip";
 
 /**
- * Unified Owner Shop Operations card for managing Services, Counters, and Staff
- * via GET/POST/PATCH /shops/{shop_id}/services, /counters, and /staff.
+ * Unified Owner Shop Operations card for managing Services, Combos, Counters, and Staff
+ * via GET/POST/PATCH /shops/{shop_id}/services, /combos, /counters, and /staff.
  */
+const DURATION_PRESETS = [10, 15, 20, 30, 45, 60];
+
+function formatPriceText(rawPrice) {
+  const num = Number(rawPrice ?? 0);
+  if (!Number.isFinite(num) || num <= 0) return "Free";
+  return `₹${num.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
 export function OwnerShopOperationsPanel({ shopId }) {
   const {
     servicesByShop,
+    combosByShop,
     countersByShop,
     staffByShop,
+    isCombosLoading,
+    combosError,
     isCountersLoading,
     countersError,
     isStaffLoading,
     staffError,
     fetchShopServices,
+    fetchShopCombos,
     fetchShopCounters,
     fetchShopStaff,
     createShopService,
     updateShopService,
+    createShopCombo,
+    updateShopCombo,
     createShopCounter,
     updateShopCounter,
     addShopStaff,
@@ -26,14 +42,37 @@ export function OwnerShopOperationsPanel({ shopId }) {
   } = useOwner();
 
   const [activeTab, setActiveTab] = useState("services");
+  const [showServiceModal, setShowServiceModal] = useState(false);
+  const [showCounterModal, setShowCounterModal] = useState(false);
+  const [showComboModal, setShowComboModal] = useState(false);
+  const [openActionKey, setOpenActionKey] = useState(null);
+
+  useEffect(() => {
+    if (!openActionKey) return undefined;
+    const handleDocClick = (e) => {
+      if (!e.target?.closest?.(".own-action-menu-wrap")) {
+        setOpenActionKey(null);
+      }
+    };
+    document.addEventListener("mousedown", handleDocClick);
+    return () => document.removeEventListener("mousedown", handleDocClick);
+  }, [openActionKey]);
 
   // Service forms
   const [srvName, setSrvName] = useState("");
+  const [srvDesc, setSrvDesc] = useState("");
   const [srvMins, setSrvMins] = useState("15");
-  const [srvPrice, setSrvPrice] = useState("0.00");
+  const [srvPrice, setSrvPrice] = useState("0");
+  const [srvMedia, setSrvMedia] = useState([]);
+  const [srvQuery, setSrvQuery] = useState("");
   const [isAddingService, setIsAddingService] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState(null);
-  const [editServiceForm, setEditServiceForm] = useState({ name: "", mins: "15", price: "0.00" });
+  const [editServiceForm, setEditServiceForm] = useState({
+    name: "",
+    description: "",
+    mins: "15",
+    price: "0",
+  });
   const [busyServiceId, setBusyServiceId] = useState(null);
 
   // Counter forms
@@ -46,7 +85,10 @@ export function OwnerShopOperationsPanel({ shopId }) {
   const [busyCounterId, setBusyCounterId] = useState(null);
 
   // Staff forms
-  const [staffUserIdInput, setStaffUserIdInput] = useState("");
+  const [staffFullnameInput, setStaffFullnameInput] = useState("");
+  const [staffEmailInput, setStaffEmailInput] = useState("");
+  const [staffPasswordInput, setStaffPasswordInput] = useState("");
+  const [staffPhoneInput, setStaffPhoneInput] = useState("");
   const [staffRoleIdInput, setStaffRoleIdInput] = useState("1");
   const [staffSalaryInput, setStaffSalaryInput] = useState("0.00");
   const [isAddingStaff, setIsAddingStaff] = useState(false);
@@ -57,11 +99,18 @@ export function OwnerShopOperationsPanel({ shopId }) {
   useEffect(() => {
     if (!shopId) return;
     fetchShopServices(shopId);
+    fetchShopCombos(shopId, { silent: false });
     fetchShopCounters(shopId, { silent: false });
     fetchShopStaff(shopId, { silent: false });
-  }, [shopId, fetchShopServices, fetchShopCounters, fetchShopStaff]);
+  }, [shopId, fetchShopServices, fetchShopCombos, fetchShopCounters, fetchShopStaff]);
 
   const services = servicesByShop[String(shopId)] || [];
+  const combos = combosByShop[String(shopId)] || [];
+  const filteredServices = services.filter((srv) => {
+    const q = srvQuery.trim().toLowerCase();
+    if (!q) return true;
+    return String(srv.name || "").toLowerCase().includes(q);
+  });
   const counters = countersByShop[String(shopId)] || [];
   const staffList = staffByShop[String(shopId)] || [];
   const activeStaff = staffList.filter((s) => s.isActive);
@@ -71,14 +120,19 @@ export function OwnerShopOperationsPanel({ shopId }) {
     setIsAddingService(true);
     const res = await createShopService(shopId, {
       serviceName: srvName,
+      description: srvDesc.trim(),
       estimatedTimeMin: srvMins,
       price: srvPrice,
+      media: srvMedia,
     });
     setIsAddingService(false);
     if (res?.ok) {
       setSrvName("");
+      setSrvDesc("");
       setSrvMins("15");
-      setSrvPrice("0.00");
+      setSrvPrice("0");
+      setSrvMedia([]);
+      setShowServiceModal(false);
     }
   };
 
@@ -87,6 +141,7 @@ export function OwnerShopOperationsPanel({ shopId }) {
     setBusyServiceId(serviceId);
     const res = await updateShopService(shopId, serviceId, {
       serviceName: editServiceForm.name,
+      description: (editServiceForm.description || "").trim(),
       estimatedTimeMin: editServiceForm.mins,
       price: editServiceForm.price,
     });
@@ -115,6 +170,7 @@ export function OwnerShopOperationsPanel({ shopId }) {
       setCtrName("");
       setCtrStatus("OPEN");
       setCtrStaffId("");
+      setShowCounterModal(false);
     }
   };
 
@@ -138,13 +194,19 @@ export function OwnerShopOperationsPanel({ shopId }) {
     e.preventDefault();
     setIsAddingStaff(true);
     const res = await addShopStaff(shopId, {
-      staffUserId: staffUserIdInput,
+      fullname: staffFullnameInput,
+      email: staffEmailInput,
+      password: staffPasswordInput,
+      phone: staffPhoneInput,
       roleId: staffRoleIdInput,
       salary: staffSalaryInput,
     });
     setIsAddingStaff(false);
     if (res?.ok) {
-      setStaffUserIdInput("");
+      setStaffFullnameInput("");
+      setStaffEmailInput("");
+      setStaffPasswordInput("");
+      setStaffPhoneInput("");
       setStaffRoleIdInput("1");
       setStaffSalaryInput("0.00");
     }
@@ -186,7 +248,7 @@ export function OwnerShopOperationsPanel({ shopId }) {
             Services, Counters &amp; Staff Management
           </h3>
           <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--adm-text-muted)" }}>
-            Add or update outlet services, counter desks, and assigned staff directly.
+            Add or update outlet services, combo packs, counter desks, and assigned staff directly.
           </p>
         </div>
 
@@ -210,137 +272,167 @@ export function OwnerShopOperationsPanel({ shopId }) {
 
       {/* TAB 1: SERVICES */}
       {activeTab === "services" && (
-        <div>
-          <form
-            onSubmit={handleAddService}
-            style={{
-              display: "flex",
-              gap: "8px",
-              flexWrap: "wrap",
-              alignItems: "center",
-              padding: "12px",
-              borderRadius: "10px",
-              background: "var(--adm-surface-subtle)",
-              border: "1px solid var(--adm-border)",
-              marginBottom: "14px",
-            }}
-          >
-            <input
-              type="text"
-              required
-              className="adm-input"
-              style={{ flex: "2 1 180px", height: "36px" }}
-              placeholder="Service Name * (e.g. General Checkup)"
-              value={srvName}
-              onChange={(e) => setSrvName(e.target.value)}
-            />
-            <input
-              type="number"
-              min="1"
-              required
-              className="adm-input"
-              style={{ width: "130px", height: "36px" }}
-              placeholder="Time (mins) *"
-              value={srvMins}
-              onChange={(e) => setSrvMins(e.target.value)}
-            />
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              className="adm-input"
-              style={{ width: "120px", height: "36px" }}
-              placeholder="Price (₹)"
-              value={srvPrice}
-              onChange={(e) => setSrvPrice(e.target.value)}
-            />
+        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            {services.length > 4 ? (
+              <div className="adm-search-box" style={{ maxWidth: "340px", flex: 1 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="text"
+                  className="adm-search-input"
+                  placeholder="Search services..."
+                  value={srvQuery}
+                  onChange={(e) => setSrvQuery(e.target.value)}
+                />
+              </div>
+            ) : (
+              <span style={{ fontSize: "12.5px", color: "var(--adm-text-muted)" }}>
+                Manage your shop services, pricing, and media.
+              </span>
+            )}
             <button
-              type="submit"
+              type="button"
               className="adm-btn adm-btn-primary adm-btn-sm"
-              style={{ height: "36px" }}
-              disabled={isAddingService}
+              onClick={() => setShowServiceModal(true)}
             >
-              {isAddingService ? "Adding..." : "+ Add Service"}
+              + Add Service
             </button>
-          </form>
+          </div>
 
           {services.length === 0 ? (
-            <p style={{ margin: "12px 0", fontSize: "13px", color: "var(--adm-text-muted)" }}>
-              No services configured for this shop yet. Add one above.
-            </p>
+            <div className="own-empty-note">
+              No services added yet. Add a service above (name, minutes needed, and price) so customers can pick one when booking.
+            </div>
+          ) : filteredServices.length === 0 ? (
+            <div className="own-empty-note">
+              No service matches &ldquo;{srvQuery}&rdquo;.
+            </div>
           ) : (
             <div className="adm-table-wrap">
               <table className="adm-table">
                 <thead>
                   <tr>
-                    <th>Service</th>
-                    <th>Est. Time</th>
+                    <th>Service Name</th>
+                    <th>Time Needed</th>
                     <th>Price</th>
                     <th>Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {services.map((srv) => {
+                  {filteredServices.map((srv) => {
                     const isEditing = editingServiceId === srv.serviceId;
                     return (
                       <tr key={srv.serviceId}>
                         <td>
                           {isEditing ? (
-                            <input
-                              type="text"
-                              className="adm-input"
-                              style={{ height: "30px", fontSize: "12.5px" }}
-                              value={editServiceForm.name}
-                              onChange={(e) =>
-                                setEditServiceForm((prev) => ({ ...prev, name: e.target.value }))
-                              }
-                            />
+                            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                              <input
+                                type="text"
+                                className="adm-input"
+                                aria-label="Service Name"
+                                style={{ height: "34px", fontSize: "13px" }}
+                                value={editServiceForm.name}
+                                onChange={(e) =>
+                                  setEditServiceForm((prev) => ({ ...prev, name: e.target.value }))
+                                }
+                              />
+                              <input
+                                type="text"
+                                className="adm-input"
+                                aria-label="Service Description"
+                                placeholder="Short description (optional)"
+                                style={{ height: "32px", fontSize: "12.5px" }}
+                                value={editServiceForm.description}
+                                onChange={(e) =>
+                                  setEditServiceForm((prev) => ({
+                                    ...prev,
+                                    description: e.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
                           ) : (
-                            <>
-                              <strong>{srv.name}</strong>
-                              <div style={{ fontSize: "11px", color: "var(--adm-text-muted)" }}>
-                                ID #{srv.serviceId}
+                            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                              {srv.media?.length > 0 && (
+                                <div className="own-srv-thumb">
+                                  {srv.media[0].mediaType === "IMAGE" ? (
+                                    <img
+                                      src={srv.media[0].thumbnailUrl || srv.media[0].mediaUrl}
+                                      alt={srv.name}
+                                    />
+                                  ) : (
+                                    <span>🎬</span>
+                                  )}
+                                </div>
+                              )}
+                              <div>
+                                <strong style={{ color: "var(--adm-text)" }}>{srv.name}</strong>
+                                {srv.description && (
+                                  <div style={{ fontSize: "12px", color: "var(--adm-text-muted)", marginTop: "2px", lineHeight: 1.35 }}>
+                                    {srv.description}
+                                  </div>
+                                )}
+                                <div style={{ fontSize: "11px", color: "var(--adm-text-muted)", marginTop: "2px" }}>
+                                  ID #{srv.serviceId}
+                                  {srv.media?.length > 0 ? ` • ${srv.media.length} media` : ""}
+                                </div>
                               </div>
-                            </>
+                            </div>
                           )}
                         </td>
                         <td>
                           {isEditing ? (
-                            <input
-                              type="number"
-                              min="1"
-                              className="adm-input"
-                              style={{ height: "30px", width: "90px", fontSize: "12.5px" }}
-                              value={editServiceForm.mins}
-                              onChange={(e) =>
-                                setEditServiceForm((prev) => ({ ...prev, mins: e.target.value }))
-                              }
-                            />
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                              <input
+                                type="number"
+                                min="1"
+                                max="480"
+                                aria-label="Time in minutes"
+                                className="adm-input"
+                                style={{ height: "34px", width: "84px", fontSize: "13px" }}
+                                value={editServiceForm.mins}
+                                onChange={(e) =>
+                                  setEditServiceForm((prev) => ({ ...prev, mins: e.target.value }))
+                                }
+                              />
+                              <span style={{ fontSize: "12px", color: "var(--adm-text-muted)" }}>min</span>
+                            </div>
                           ) : (
-                            `${srv.estimatedTimeMin ?? 15} mins`
+                            <span className="own-section-badge">
+                              ⏱ {srv.estimatedTimeMin ?? 15} mins
+                            </span>
                           )}
                         </td>
                         <td>
                           {isEditing ? (
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              className="adm-input"
-                              style={{ height: "30px", width: "95px", fontSize: "12.5px" }}
-                              value={editServiceForm.price}
-                              onChange={(e) =>
-                                setEditServiceForm((prev) => ({ ...prev, price: e.target.value }))
-                              }
-                            />
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                              <span style={{ fontSize: "12.5px", color: "var(--adm-text-muted)" }}>₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label="Price in rupees"
+                                className="adm-input"
+                                style={{ height: "34px", width: "92px", fontSize: "13px" }}
+                                value={editServiceForm.price}
+                                onChange={(e) =>
+                                  setEditServiceForm((prev) => ({ ...prev, price: e.target.value }))
+                                }
+                              />
+                            </div>
                           ) : (
-                            `₹${srv.price ?? "0.00"}`
+                            <strong style={{ color: "var(--adm-text)" }}>
+                              {formatPriceText(srv.price)}
+                            </strong>
                           )}
                         </td>
                         <td>
                           <span className={`adm-badge ${srv.isActive ? "adm-badge-success" : "adm-badge-neutral"}`}>
-                            {srv.isActive ? "Active" : "Inactive"}
+                            {srv.isActive ? "Active" : "Paused"}
                           </span>
                         </td>
                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
@@ -363,30 +455,54 @@ export function OwnerShopOperationsPanel({ shopId }) {
                               </button>
                             </div>
                           ) : (
-                            <div style={{ display: "inline-flex", gap: "6px" }}>
+                            <div className="own-action-menu-wrap">
                               <button
                                 type="button"
-                                className="adm-btn adm-btn-secondary adm-btn-sm"
-                                onClick={() => {
-                                  setEditingServiceId(srv.serviceId);
-                                  setEditServiceForm({
-                                    name: srv.name,
-                                    mins: String(srv.estimatedTimeMin ?? 15),
-                                    price: String(srv.price ?? "0.00"),
-                                  });
-                                }}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn-secondary adm-btn-sm"
-                                style={{ color: srv.isActive ? "#dc2626" : "#059669" }}
+                                className={`own-three-dot-btn ${openActionKey === `srv-${srv.serviceId}` ? "open" : ""}`}
+                                aria-label="Service actions"
+                                aria-expanded={openActionKey === `srv-${srv.serviceId}`}
                                 disabled={busyServiceId === srv.serviceId}
-                                onClick={() => handleToggleServiceActive(srv)}
+                                onClick={() =>
+                                  setOpenActionKey((prev) =>
+                                    prev === `srv-${srv.serviceId}` ? null : `srv-${srv.serviceId}`
+                                  )
+                                }
                               >
-                                {srv.isActive ? "Disable" : "Enable"}
+                                {busyServiceId === srv.serviceId ? "⋯" : "⋮"}
                               </button>
+                              {openActionKey === `srv-${srv.serviceId}` && (
+                                <div className="own-action-dropdown" role="menu">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="own-action-item"
+                                    onClick={() => {
+                                      setOpenActionKey(null);
+                                      setEditingServiceId(srv.serviceId);
+                                      setEditServiceForm({
+                                        name: srv.name,
+                                        description: srv.description || "",
+                                        mins: String(srv.estimatedTimeMin ?? 15),
+                                        price: String(srv.price ?? "0"),
+                                      });
+                                    }}
+                                  >
+                                    ✏️ Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className={`own-action-item ${srv.isActive ? "danger" : "primary"}`}
+                                    disabled={busyServiceId === srv.serviceId}
+                                    onClick={() => {
+                                      setOpenActionKey(null);
+                                      handleToggleServiceActive(srv);
+                                    }}
+                                  >
+                                    {srv.isActive ? "⏸️ Pause" : "▶️ Enable"}
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </td>
@@ -397,79 +513,64 @@ export function OwnerShopOperationsPanel({ shopId }) {
               </table>
             </div>
           )}
+
+          {/* Combo Packs Subsection — list shown inline, Add/Edit opens in popup modal */}
+          <div style={{ marginTop: "6px", paddingTop: "16px", borderTop: "1px dashed var(--adm-border)" }}>
+            <div className="own-section-head" style={{ marginBottom: combos.length > 0 ? "12px" : 0 }}>
+              <div>
+                <strong style={{ fontSize: "13.5px", color: "var(--adm-text)" }}>
+                  🎁 Combo Packs (Optional)
+                </strong>
+                <div style={{ fontSize: "12px", color: "var(--adm-text-muted)" }}>
+                  Group 2 or more services together at a special price ({combos.length} active).
+                </div>
+              </div>
+              <button
+                type="button"
+                className="adm-btn adm-btn-primary adm-btn-sm"
+                onClick={() => setShowComboModal(true)}
+              >
+                + Add Combo Pack
+              </button>
+            </div>
+
+            <ComboManagerSection
+              shopId={shopId}
+              services={services.map((srv) => ({
+                id: srv.serviceId,
+                name: srv.name,
+                estimatedTimeMin: srv.estimatedTimeMin ?? 15,
+                price: srv.price ?? 0,
+              }))}
+              combos={combos}
+              isLoading={isCombosLoading}
+              error={combosError}
+              useModalForm
+              isFormModalOpen={showComboModal}
+              onOpenFormModal={() => setShowComboModal(true)}
+              onCloseFormModal={() => setShowComboModal(false)}
+              onCreateCombo={(payload) => createShopCombo(shopId, payload)}
+              onUpdateCombo={(comboId, payload) => updateShopCombo(shopId, comboId, payload)}
+            />
+          </div>
         </div>
       )}
 
       {/* TAB 2: COUNTERS */}
       {activeTab === "counters" && (
         <div>
-          <form
-            onSubmit={handleAddCounter}
-            style={{
-              display: "flex",
-              gap: "8px",
-              flexWrap: "wrap",
-              alignItems: "center",
-              padding: "12px",
-              borderRadius: "10px",
-              background: "var(--adm-surface-subtle)",
-              border: "1px solid var(--adm-border)",
-              marginBottom: "14px",
-            }}
-          >
-            <input
-              type="text"
-              required
-              maxLength={100}
-              className="adm-input"
-              style={{ flex: "2 1 180px", height: "36px" }}
-              placeholder="Counter Name * (e.g. Desk #02)"
-              value={ctrName}
-              onChange={(e) => setCtrName(e.target.value)}
-            />
-            <select
-              className="adm-select"
-              style={{ width: "130px", height: "36px" }}
-              value={ctrStatus}
-              onChange={(e) => setCtrStatus(e.target.value)}
-            >
-              <option value="OPEN">OPEN</option>
-              <option value="CLOSED">CLOSED</option>
-            </select>
-            {activeStaff.length > 0 ? (
-              <select
-                className="adm-select"
-                style={{ width: "180px", height: "36px" }}
-                value={ctrStaffId}
-                onChange={(e) => setCtrStaffId(e.target.value)}
-              >
-                <option value="">Unassigned Staff</option>
-                {activeStaff.map((st) => (
-                  <option key={st.staffId} value={st.staffId}>
-                    {st.name} (Staff #{st.staffId})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="number"
-                min="1"
-                className="adm-input"
-                style={{ width: "150px", height: "36px" }}
-                placeholder="Staff ID (opt)"
-                value={ctrStaffId}
-                onChange={(e) => setCtrStaffId(e.target.value)}
-              />
-            )}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", marginBottom: "14px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "12.5px", color: "var(--adm-text-muted)" }}>
+              Create counter desks and assign staff members.
+            </span>
             <button
-              type="submit"
+              type="button"
               className="adm-btn adm-btn-primary adm-btn-sm"
-              style={{ height: "36px" }}
-              disabled={isAddingCounter}
+              onClick={() => setShowCounterModal(true)}
             >
-              {isAddingCounter ? "Creating..." : "+ Add Counter"}
+              + Add Counter
             </button>
-          </form>
+          </div>
 
           {countersError && (
             <div className="adm-alert adm-alert-danger" style={{ marginBottom: "12px" }}>
@@ -610,56 +711,118 @@ export function OwnerShopOperationsPanel({ shopId }) {
         <div>
           <form
             onSubmit={handleAddStaff}
-            style={{
-              display: "flex",
-              gap: "8px",
-              flexWrap: "wrap",
-              alignItems: "center",
-              padding: "12px",
-              borderRadius: "10px",
-              background: "var(--adm-surface-subtle)",
-              border: "1px solid var(--adm-border)",
-              marginBottom: "14px",
-            }}
+            className="own-service-builder"
+            style={{ marginBottom: "14px" }}
           >
-            <input
-              type="number"
-              min="1"
-              required
-              className="adm-input"
-              style={{ flex: "1 1 150px", height: "36px" }}
-              placeholder="Staff User ID *"
-              value={staffUserIdInput}
-              onChange={(e) => setStaffUserIdInput(e.target.value)}
-            />
-            <input
-              type="number"
-              min="1"
-              required
-              className="adm-input"
-              style={{ width: "120px", height: "36px" }}
-              placeholder="Role ID *"
-              value={staffRoleIdInput}
-              onChange={(e) => setStaffRoleIdInput(e.target.value)}
-            />
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              className="adm-input"
-              style={{ width: "130px", height: "36px" }}
-              placeholder="Salary (₹)"
-              value={staffSalaryInput}
-              onChange={(e) => setStaffSalaryInput(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="adm-btn adm-btn-primary adm-btn-sm"
-              style={{ height: "36px" }}
-              disabled={isAddingStaff}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                gap: "10px",
+                alignItems: "end",
+              }}
             >
-              {isAddingStaff ? "Adding..." : "+ Add Staff"}
-            </button>
+              <div className="adm-field">
+                <label className="adm-label">
+                  Full Name <span className="req">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={100}
+                  className="adm-input"
+                  placeholder="e.g. Ananya Roy"
+                  value={staffFullnameInput}
+                  onChange={(e) => setStaffFullnameInput(e.target.value)}
+                />
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">
+                  Email <span className="req">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  className="adm-input"
+                  placeholder="staff@example.com"
+                  value={staffEmailInput}
+                  onChange={(e) => setStaffEmailInput(e.target.value)}
+                />
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">
+                  Password <span className="req">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  className="adm-input"
+                  placeholder="Min 8 chars"
+                  value={staffPasswordInput}
+                  onChange={(e) => setStaffPasswordInput(e.target.value)}
+                />
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">Phone</label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  className="adm-input"
+                  placeholder="10-digit mobile"
+                  value={staffPhoneInput}
+                  onChange={(e) => setStaffPhoneInput(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                />
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">
+                  Role <span className="req">*</span>
+                </label>
+                <select
+                  className="adm-select"
+                  value={staffRoleIdInput}
+                  onChange={(e) => setStaffRoleIdInput(e.target.value)}
+                >
+                  <option value="1">Manager</option>
+                  <option value="2">Counter Staff</option>
+                  <option value="3">Specialist</option>
+                  <option value="4">Receptionist</option>
+                </select>
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">Monthly Salary (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="adm-input"
+                  placeholder="0.00"
+                  value={staffSalaryInput}
+                  onChange={(e) => setStaffSalaryInput(e.target.value)}
+                />
+              </div>
+
+              <div className="adm-field" style={{ justifyContent: "flex-end" }}>
+                <button
+                  type="submit"
+                  className="adm-btn adm-btn-primary"
+                  style={{ height: "38px", whiteSpace: "nowrap" }}
+                  disabled={isAddingStaff}
+                >
+                  {isAddingStaff ? "Adding..." : "+ Add Staff"}
+                </button>
+              </div>
+            </div>
+            <div style={{ fontSize: "11.5px", color: "var(--adm-text-muted)", marginTop: "6px" }}>
+              Create a new staff login account and assign their role &amp; monthly salary for this shop.
+            </div>
           </form>
 
           {staffError && (
@@ -761,29 +924,52 @@ export function OwnerShopOperationsPanel({ shopId }) {
                               </button>
                             </div>
                           ) : (
-                            <div style={{ display: "inline-flex", gap: "6px" }}>
+                            <div className="own-action-menu-wrap">
                               <button
                                 type="button"
-                                className="adm-btn adm-btn-secondary adm-btn-sm"
-                                onClick={() => {
-                                  setEditingStaffId(st.staffId);
-                                  setEditStaffForm({
-                                    roleId: String(st.roleId ?? 1),
-                                    salary: String(st.salary ?? "0.00"),
-                                  });
-                                }}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn-secondary adm-btn-sm"
-                                style={{ color: st.isActive ? "#dc2626" : "#059669" }}
+                                className={`own-three-dot-btn ${openActionKey === `stf-${st.staffId}` ? "open" : ""}`}
+                                aria-label="Staff actions"
+                                aria-expanded={openActionKey === `stf-${st.staffId}`}
                                 disabled={busyStaffId === st.staffId}
-                                onClick={() => handleToggleStaffActive(st)}
+                                onClick={() =>
+                                  setOpenActionKey((prev) =>
+                                    prev === `stf-${st.staffId}` ? null : `stf-${st.staffId}`
+                                  )
+                                }
                               >
-                                {st.isActive ? "Deactivate" : "Activate"}
+                                {busyStaffId === st.staffId ? "⋯" : "⋮"}
                               </button>
+                              {openActionKey === `stf-${st.staffId}` && (
+                                <div className="own-action-dropdown" role="menu">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="own-action-item"
+                                    onClick={() => {
+                                      setOpenActionKey(null);
+                                      setEditingStaffId(st.staffId);
+                                      setEditStaffForm({
+                                        roleId: String(st.roleId ?? 1),
+                                        salary: String(st.salary ?? "0.00"),
+                                      });
+                                    }}
+                                  >
+                                    ✏️ Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className={`own-action-item ${st.isActive ? "danger" : "primary"}`}
+                                    disabled={busyStaffId === st.staffId}
+                                    onClick={() => {
+                                      setOpenActionKey(null);
+                                      handleToggleStaffActive(st);
+                                    }}
+                                  >
+                                    {st.isActive ? "🚫 Deactivate" : "✅ Activate"}
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </td>
@@ -796,6 +982,271 @@ export function OwnerShopOperationsPanel({ shopId }) {
           )}
         </div>
       )}
+
+      {/* POPUP MODAL: ADD SERVICE */}
+      {showServiceModal && (
+        <div className="adm-modal-backdrop">
+          <div
+            className="adm-modal-dialog adm-modal-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="adm-modal-header">
+              <div className="own-modal-title-wrap">
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "rgba(37, 99, 235, 0.12)",
+                    color: "#2563eb",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "18px",
+                    flexShrink: 0,
+                  }}
+                >
+                  🛠️
+                </div>
+                <div>
+                  <h3 className="adm-modal-title">Add New Service</h3>
+                  <p className="adm-modal-subtitle">
+                    Add service name, duration, price, and optional photo or video.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setShowServiceModal(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleAddService}>
+              <div className="adm-modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div className="own-service-builder-grid">
+                <div className="adm-field">
+                  <label className="adm-label">
+                    Service Name <span className="req">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    className="adm-input"
+                    placeholder="e.g. General Checkup, Haircut, Consultation"
+                    value={srvName}
+                    onChange={(e) => setSrvName(e.target.value)}
+                  />
+                </div>
+                <div className="adm-field">
+                  <label className="adm-label">
+                    Time Needed (mins) <span className="req">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="480"
+                    required
+                    className="adm-input"
+                    placeholder="15"
+                    value={srvMins}
+                    onChange={(e) => setSrvMins(e.target.value)}
+                  />
+                </div>
+                <div className="adm-field">
+                  <label className="adm-label">Price (₹, 0 = Free)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="adm-input"
+                    placeholder="0"
+                    value={srvPrice}
+                    onChange={(e) => setSrvPrice(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">Short Description (Optional)</label>
+                <input
+                  type="text"
+                  className="adm-input"
+                  placeholder="e.g. Includes consultation, basic checkup & prescription..."
+                  value={srvDesc}
+                  onChange={(e) => setSrvDesc(e.target.value)}
+                />
+              </div>
+
+              <div className="own-duration-pills">
+                <span style={{ fontSize: "11.5px", color: "var(--adm-text-muted)", fontWeight: 600 }}>
+                  Quick time:
+                </span>
+                {DURATION_PRESETS.map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    className={`own-chip-btn ${Number(srvMins) === mins ? "active" : ""}`}
+                    onClick={() => setSrvMins(String(mins))}
+                  >
+                    {mins} min
+                  </button>
+                ))}
+              </div>
+
+              <MediaUploaderStrip
+                shopId={shopId}
+                folderSuffix="services"
+                media={srvMedia}
+                onChange={setSrvMedia}
+                title="Service Photo or Video (Optional)"
+                subtitle="Upload a photo or video showing this service."
+                compact
+              />
+
+              </div>
+              <div className="adm-modal-footer">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn-secondary"
+                  onClick={() => setShowServiceModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn adm-btn-primary"
+                  disabled={isAddingService}
+                >
+                  {isAddingService ? "Adding..." : "+ Add Service"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* POPUP MODAL: ADD COUNTER */}
+      {showCounterModal && (
+        <div className="adm-modal-backdrop">
+          <div
+            className="adm-modal-dialog adm-modal-sm"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="adm-modal-header">
+              <div className="own-modal-title-wrap">
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "rgba(16, 185, 129, 0.12)",
+                    color: "#059669",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "18px",
+                    flexShrink: 0,
+                  }}
+                >
+                  🖥️
+                </div>
+                <div>
+                  <h3 className="adm-modal-title">Add New Counter</h3>
+                  <p className="adm-modal-subtitle">
+                    Create a service counter and optionally assign a staff member.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="adm-modal-close"
+                onClick={() => setShowCounterModal(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleAddCounter}>
+              <div className="adm-modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div className="adm-field">
+                <label className="adm-label">
+                  Counter Name <span className="req">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  className="adm-input"
+                  placeholder="e.g. Counter #1, Desk #02"
+                  value={ctrName}
+                  onChange={(e) => setCtrName(e.target.value)}
+                />
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">Initial Status</label>
+                <select
+                  className="adm-select"
+                  value={ctrStatus}
+                  onChange={(e) => setCtrStatus(e.target.value)}
+                >
+                  <option value="OPEN">OPEN</option>
+                  <option value="CLOSED">CLOSED</option>
+                </select>
+              </div>
+
+              <div className="adm-field">
+                <label className="adm-label">Assign Staff (Optional)</label>
+                {activeStaff.length > 0 ? (
+                  <select
+                    className="adm-select"
+                    value={ctrStaffId}
+                    onChange={(e) => setCtrStaffId(e.target.value)}
+                  >
+                    <option value="">Unassigned Staff</option>
+                    {activeStaff.map((st) => (
+                      <option key={st.staffId} value={st.staffId}>
+                        {st.name} (Staff #{st.staffId})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    min="1"
+                    className="adm-input"
+                    placeholder="Staff ID (opt)"
+                    value={ctrStaffId}
+                    onChange={(e) => setCtrStaffId(e.target.value)}
+                  />
+                )}
+              </div>
+
+              </div>
+              <div className="adm-modal-footer">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn-secondary"
+                  onClick={() => setShowCounterModal(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="adm-btn adm-btn-primary"
+                  disabled={isAddingCounter}
+                >
+                  {isAddingCounter ? "Creating..." : "+ Add Counter"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

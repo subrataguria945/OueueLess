@@ -196,18 +196,29 @@ export function normalizeBackendToken(raw) {
       ? Array.from(new Set(addressParts)).join(", ")
       : raw.shop_address || "Store Location";
 
-  const createdRaw = raw.created_at || raw.booked_at || raw.booking_date;
+  const createdRaw =
+    raw.issue_time || raw.created_at || raw.booked_at || raw.booking_date;
   let formattedDate = raw.date || "Today";
-  if (!raw.date && createdRaw) {
+  let formattedIssueTime = "";
+  if (createdRaw) {
     const parsedDate = new Date(createdRaw);
     if (!Number.isNaN(parsedDate.getTime())) {
-      formattedDate = parsedDate.toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
+      if (!raw.date) {
+        formattedDate = parsedDate.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+      }
+      formattedIssueTime = parsedDate.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
       });
     }
   }
+  const resolvedTimeSlot =
+    raw.time_slot || raw.timeSlot || raw.slot_start_time || formattedIssueTime || "";
 
   return {
     id,
@@ -217,7 +228,19 @@ export function normalizeBackendToken(raw) {
     category: raw.category || raw.shop_category || "General",
     serviceId: raw.service_id ?? raw.serviceId ?? null,
     service: raw.service_name || raw.service || "General Service",
-    counter: raw.counter_name || raw.counter || "Counter #01",
+    preferredStaffId: raw.preferred_staff_id ?? raw.preferredStaffId ?? raw.staff_id ?? null,
+    staffName:
+      raw.preferred_staff_name ||
+      raw.preferredStaffName ||
+      raw.staff_name ||
+      raw.staffName ||
+      null,
+    counter:
+      raw.counter_name ||
+      raw.counter ||
+      (raw.preferred_staff_id || raw.preferred_staff_name || raw.staff_name
+        ? "Auto-allocates with staff"
+        : "Any Counter"),
     location: displayLocation,
     currentServing: raw.current_serving || raw.currentServing || raw.now_serving || "--",
     peopleAhead:
@@ -238,7 +261,7 @@ export function normalizeBackendToken(raw) {
         : raw.progress_pct ?? 20,
     status,
     date: formattedDate,
-    timeSlot: raw.time_slot || raw.timeSlot || "",
+    timeSlot: resolvedTimeSlot,
     bookedAt: createdRaw || "",
     qrCode: raw.qr_code || raw.qrCode || `QL-${id || tokenNumber}`,
     notes: raw.notes || "",
@@ -359,9 +382,6 @@ export async function fetchCustomerBookingsFromApi() {
   if (!hasCustomerSession()) {
     return { supported: false, activeToken: null, history: [] };
   }
-  if (!(await hasBackendEndpoint("get", "/users/tokens"))) {
-    return { supported: false, activeToken: null, history: [] };
-  }
   try {
     const res = await authFetch(`${API_BASE_URL}/users/tokens`, { method: "GET" });
     if (UNSUPPORTED_STATUSES.has(res.status)) {
@@ -398,7 +418,39 @@ export async function fetchCustomerBookingsFromApi() {
       return { supported: false, activeToken: null, history: [] };
     }
 
-    const history = rawList.map(normalizeBackendToken).filter(Boolean);
+    const cached = loadCustomerAccountBookings();
+    const cachedByKey = new Map();
+    [cached.activeToken, ...(cached.history || [])].filter(Boolean).forEach((ct) => {
+      if (ct.id !== undefined && ct.id !== null) cachedByKey.set(`id:${ct.id}`, ct);
+      if (ct.shopId && ct.tokenNumber) {
+        cachedByKey.set(`st:${ct.shopId}:${ct.tokenNumber}`, ct);
+      }
+    });
+
+    const history = rawList
+      .map(normalizeBackendToken)
+      .filter(Boolean)
+      .map((item) => {
+        const prev =
+          cachedByKey.get(`id:${item.id}`) ||
+          cachedByKey.get(`st:${item.shopId}:${item.tokenNumber}`) ||
+          null;
+        if (!prev) return item;
+        return {
+          ...item,
+          preferredStaffId: item.preferredStaffId ?? prev.preferredStaffId ?? null,
+          staffName: item.staffName || prev.staffName || null,
+          timeSlot: item.timeSlot || prev.timeSlot || "",
+          servicePrice: item.servicePrice ?? prev.servicePrice ?? null,
+          shopAddress: item.shopAddress || prev.shopAddress || undefined,
+          counter:
+            item.counter && item.counter !== "Any Counter"
+              ? item.counter
+              : item.staffName || prev.staffName
+              ? "Auto-allocates with staff"
+              : item.counter,
+        };
+      });
     const activeToken = history.find((t) => isActiveTokenStatus(t.status)) || null;
     saveCustomerAccountBookings({ activeToken, history });
     return { supported: true, activeToken, history };
@@ -415,7 +467,7 @@ function normalizeServiceList(rawList) {
     .map((srv) => {
       if (srv === null || srv === undefined) return null;
       if (typeof srv === "number") {
-        return { id: srv, name: `Service #${srv}` };
+        return { id: srv, name: `Service #${srv}`, price: null, estimatedTimeMin: null, isActive: true };
       }
       if (typeof srv === "object") {
         const idVal = srv.service_id ?? srv.serviceid ?? srv.id ?? srv.serviceId;
@@ -432,10 +484,33 @@ function normalizeServiceList(rawList) {
             (idNum !== null ? `Service #${idNum}` : "")
         ).trim();
         if (!name && idNum === null) return null;
-        return { id: idNum, name: name || `Service #${idNum}` };
+        const rawPrice = srv.price ?? srv.service_price ?? srv.fee ?? srv.amount ?? null;
+        const parsedPrice =
+          rawPrice !== null && rawPrice !== undefined && String(rawPrice).trim() !== "" && Number.isFinite(Number(rawPrice))
+            ? Number(rawPrice)
+            : null;
+        const rawEst = srv.estimated_time_min ?? srv.estimatedTimeMin ?? srv.duration_min ?? srv.duration ?? null;
+        const parsedEst =
+          rawEst !== null && rawEst !== undefined && Number.isFinite(Number(rawEst)) && Number(rawEst) > 0
+            ? Number(rawEst)
+            : null;
+        const isActive =
+          srv.is_active !== undefined
+            ? Boolean(srv.is_active)
+            : srv.isActive !== undefined
+            ? Boolean(srv.isActive)
+            : true;
+        return {
+          id: idNum,
+          name: name || `Service #${idNum}`,
+          price: parsedPrice,
+          estimatedTimeMin: parsedEst,
+          description: String(srv.description || srv.details || "").trim(),
+          isActive,
+        };
       }
       if (typeof srv === "string" && srv.trim()) {
-        return { id: null, name: srv.trim() };
+        return { id: null, name: srv.trim(), price: null, estimatedTimeMin: null, isActive: true };
       }
       return null;
     })
@@ -541,7 +616,17 @@ export async function fetchShopServiceDetails(shopId, { fresh = false } = {}) {
  * Books a queue token via POST /users/tokens.
  * Resolves service_id from modal selection, shop object, or GET /shops/{shop_id}.
  */
-export async function bookCustomerTokenInApi({ shop, serviceId, service }) {
+export async function bookCustomerTokenInApi({
+  shop,
+  serviceId,
+  comboId = null,
+  bookingMode = null,
+  slotDate = null,
+  slotTime = null,
+  counterId = null,
+  preferredStaffId = null,
+  service,
+}) {
   if (!hasCustomerSession() || !shop?.id) {
     return { supported: false, reason: "no_session_or_shop", token: null };
   }
@@ -579,14 +664,39 @@ export async function bookCustomerTokenInApi({ shop, serviceId, service }) {
   }
 
   const finalServiceId = resolvedServiceId ?? 1;
+  const parsedComboId =
+    comboId !== null && comboId !== undefined && Number.isFinite(Number(comboId))
+      ? Number(comboId)
+      : null;
+  const parsedCounterId =
+    counterId !== null && counterId !== undefined && Number.isFinite(Number(counterId)) && Number(counterId) > 0
+      ? Number(counterId)
+      : null;
+  const parsedPreferredStaffId =
+    preferredStaffId !== null &&
+    preferredStaffId !== undefined &&
+    Number.isFinite(Number(preferredStaffId)) &&
+    Number(preferredStaffId) > 0
+      ? Number(preferredStaffId)
+      : null;
+  const normalizedMode =
+    bookingMode === 1 || bookingMode === 2 ? Number(bookingMode) : null;
+
+  const requestBody = {
+    shop_id: Number(shop.id),
+    service_id: parsedComboId ? null : finalServiceId,
+    ...(parsedComboId ? { combo_id: parsedComboId } : {}),
+    booking_mode_id: normalizedMode || 1,
+    booking_date: normalizedMode === 2 ? slotDate || null : null,
+    slot_start_time: normalizedMode === 2 ? slotTime || null : null,
+    ...(parsedCounterId ? { counter_id: parsedCounterId } : {}),
+    ...(parsedPreferredStaffId ? { preferred_staff_id: parsedPreferredStaffId } : {}),
+  };
 
   const res = await authFetch(`${API_BASE_URL}/users/tokens`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      shop_id: Number(shop.id),
-      service_id: finalServiceId,
-    }),
+    body: JSON.stringify(requestBody),
   });
 
   if (UNSUPPORTED_STATUSES.has(res.status)) {
@@ -622,9 +732,6 @@ export async function cancelCustomerTokenInApi(tokenId) {
   if (!hasCustomerSession() || !tokenId || String(tokenId).startsWith("TKN-")) {
     return { supported: false };
   }
-  if (!(await hasBackendEndpoint("delete", "/users/tokens/{token_id}"))) {
-    return { supported: false };
-  }
   try {
     const res = await authFetch(`${API_BASE_URL}/users/tokens/${tokenId}`, {
       method: "DELETE",
@@ -640,5 +747,132 @@ export async function cancelCustomerTokenInApi(tokenId) {
   } catch (err) {
     if (err?.message) throw err;
     return { supported: false };
+  }
+}
+
+function getSlotPeriodLabel(timeStr) {
+  const hour = Number(String(timeStr || "").split(":")[0]);
+  if (!Number.isFinite(hour)) return "Morning";
+  if (hour < 12) return "Morning";
+  if (hour < 17) return "Afternoon";
+  return "Evening";
+}
+
+function formatSlotTime12h(timeStr) {
+  const raw = String(timeStr || "").trim();
+  const [hStr, mStr] = raw.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return raw;
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
+}
+
+/**
+ * Fetches available time slots for a shop via GET /shops/{shop_id}/slots.
+ * Requires date and either serviceId or comboId. counterId is optional.
+ */
+export async function fetchShopSlotsFromApi(
+  shopId,
+  { date, serviceId = null, comboId = null, counterId = null } = {}
+) {
+  if (!shopId || !date || (!serviceId && !comboId)) {
+    return { supported: true, slots: [], error: null };
+  }
+
+  const params = new URLSearchParams();
+  params.set("date", String(date));
+  if (serviceId) {
+    params.set("service_id", String(serviceId));
+  }
+  if (comboId) {
+    params.set("combo_id", String(comboId));
+  }
+  if (counterId && counterId !== "any" && Number.isFinite(Number(counterId))) {
+    params.set("counter_id", String(counterId));
+  }
+
+  try {
+    const res = await authFetch(`${API_BASE_URL}/shops/${shopId}/slots?${params.toString()}`, {
+      method: "GET",
+    });
+    if (UNSUPPORTED_STATUSES.has(res.status)) {
+      return { supported: false, slots: [], error: null };
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.status === "failed" || data?.status === "error") {
+      return {
+        supported: true,
+        slots: [],
+        error: formatApiError(data, `Could not load slots (HTTP ${res.status}).`),
+      };
+    }
+
+    const rawList = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.slots)
+      ? data.slots
+      : Array.isArray(data?.data?.slots)
+      ? data.data.slots
+      : Array.isArray(data?.data)
+      ? data.data
+      : [];
+
+    const slots = rawList
+      .filter((s) => s && typeof s === "object")
+      .map((s, idx) => {
+        const rawTime = String(
+          s.slot_start_time || s.slotStartTime || s.slot_time || s.slotTime || s.start_time || s.time || ""
+        ).trim();
+        const rawEnd = String(s.slot_end_time || s.slotEndTime || s.end_time || s.endTime || "").trim();
+        const label = rawTime ? formatSlotTime12h(rawTime) : s.slot_label || s.label || `Slot ${idx + 1}`;
+        const rangeLabel = rawEnd
+          ? `${label} – ${formatSlotTime12h(rawEnd)}`
+          : s.slot_label || label;
+        const availCount =
+          s.available_counters_count !== undefined
+            ? Number(s.available_counters_count)
+            : s.available_counters !== undefined
+            ? Number(s.available_counters)
+            : s.availableCounters !== undefined
+            ? Number(s.availableCounters)
+            : null;
+        const isFull = Boolean(
+          s.is_full ?? s.isFull ?? (availCount !== null && Number.isFinite(availCount) && availCount <= 0)
+        );
+        const isAvailable =
+          !isFull &&
+          (s.is_available !== undefined
+            ? Boolean(s.is_available)
+            : s.isAvailable !== undefined
+            ? Boolean(s.isAvailable)
+            : true);
+        return {
+          id: s.id || rawTime || `slot-${idx}`,
+          slotTime: rawTime || label,
+          label,
+          rangeLabel,
+          period: s.period || getSlotPeriodLabel(rawTime),
+          availableCounters: availCount,
+          isFull,
+          isAvailable,
+          statusText: isFull
+            ? "Full"
+            : !isAvailable
+            ? "Unavailable"
+            : availCount !== null && Number.isFinite(availCount)
+            ? `${availCount} free`
+            : "Available",
+        };
+      });
+
+    return { supported: true, slots, error: null, raw: data };
+  } catch (err) {
+    return {
+      supported: true,
+      slots: [],
+      error: err?.message || "Failed to load time slots.",
+    };
   }
 }
