@@ -1,3 +1,4 @@
+from datetime import date, time
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -12,6 +13,11 @@ class JoinQueueRequest(BaseModel):
     shop_id: int = Field(..., gt=0)
     service_id: int | None = Field(default=None, gt=0)
     combo_id: int | None = Field(default=None, gt=0)
+    booking_mode_id: int = Field(default=1, ge=1, le=2)  # 1 = LIVE, 2 = SLOT
+    counter_id: int | None = Field(default=None, gt=0)
+    booking_date: date | None = None
+    slot_start_time: time | None = None
+    notes: str | None = None
 
     @model_validator(mode="after")
     def validate_service_or_combo(self):

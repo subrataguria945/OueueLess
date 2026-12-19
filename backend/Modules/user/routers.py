@@ -60,7 +60,7 @@ def update_user(data: UpdateUserRequest, user_id: int = Depends(require_active_u
     return response
 
 
-@router.post("/tokens")
+@router.post("/tokens", status_code=201)
 def customer_join_queue(
     data: JoinQueueRequest,
     user_id: int = Depends(require_active_user)
