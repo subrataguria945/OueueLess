@@ -15,6 +15,7 @@ class JoinQueueRequest(BaseModel):
     combo_id: int | None = Field(default=None, gt=0)
     booking_mode_id: int = Field(default=1, ge=1, le=2)  # 1 = LIVE, 2 = SLOT
     counter_id: int | None = Field(default=None, gt=0)
+    preferred_staff_id: int | None = Field(default=None, gt=0)
     booking_date: date | None = None
     slot_start_time: time | None = None
     notes: str | None = None

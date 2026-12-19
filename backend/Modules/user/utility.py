@@ -42,6 +42,7 @@ def join_queue(input: dict):
         booking_date=input.get("booking_date"),
         slot_start_time=input.get("slot_start_time"),
         notes=input.get("notes"),
+        preferred_staff_id=input.get("preferred_staff_id"),
     )
 
     if response.get("status") == 200:

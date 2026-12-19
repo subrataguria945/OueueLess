@@ -55,6 +55,7 @@ def join_queue_indb(
     booking_date=None,
     slot_start_time=None,
     notes: str | None = None,
+    preferred_staff_id: int | None = None,
 ):
     try:
         with get_connection() as con:
@@ -62,7 +63,7 @@ def join_queue_indb(
                 # Combo offer booking uses sp_join_queue
                 if combo_id is not None:
                     cur.execute(
-                        "CALL public.sp_join_queue(%s,%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
+                        "CALL public.sp_join_queue(%s::INT,%s::INT,%s::INT,%s::BIGINT,NULL,NULL,NULL,NULL,NULL,NULL);",
                         (user_id, shop_id, service_id, combo_id),
                     )
 
@@ -106,7 +107,8 @@ def join_queue_indb(
                 cur.execute(
                     """
                     CALL public.sp_book_token(
-                        %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s::INT, %s::INT, %s::INT, %s::SMALLINT, %s::INT,
+                        %s::DATE, %s::TIME, %s::TEXT, %s::INT,
                         NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
                     );
                     """,
@@ -119,6 +121,7 @@ def join_queue_indb(
                         booking_date,
                         slot_start_time,
                         notes,
+                        preferred_staff_id,
                     ),
                 )
 

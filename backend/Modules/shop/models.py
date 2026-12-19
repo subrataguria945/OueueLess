@@ -196,18 +196,32 @@ class AddStaffRequest(BaseModel):
     address: str | None = None
     role_id: int = Field(..., gt=0)
     salary: Decimal | None = Field(default=None, ge=0)
+    profile_image: str | None = None
+    bio: str | None = None
+    specialty: str | None = Field(default=None, max_length=150)
+    experience_years: int | None = Field(default=None, ge=0)
 
 
 class UpdateStaffRequest(BaseModel):
     role_id: int | None = Field(default=None, gt=0)
     salary: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
+    bio: str | None = None
+    specialty: str | None = Field(default=None, max_length=150)
+    experience_years: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_update_fields(self):
         if all(
             value is None
-            for value in [self.role_id, self.salary, self.is_active]
+            for value in [
+                self.role_id,
+                self.salary,
+                self.is_active,
+                self.bio,
+                self.specialty,
+                self.experience_years,
+            ]
         ):
             raise ValueError("At least one field is required to update.")
         return self

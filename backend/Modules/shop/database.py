@@ -877,6 +877,10 @@ def add_shop_staff_indb(
     address: str | None,
     role_id: int,
     salary,
+    profile_image: str | None = None,
+    bio: str | None = None,
+    specialty: str | None = None,
+    experience_years: int | None = None,
 ):
     try:
         with get_connection() as con:
@@ -884,7 +888,7 @@ def add_shop_staff_indb(
                 cur.execute(
                     """
                     CALL public.sp_add_shop_staff(
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                         NULL, NULL, NULL, NULL
                     );
                     """,
@@ -898,6 +902,10 @@ def add_shop_staff_indb(
                         address,
                         role_id,
                         salary,
+                        profile_image,
+                        bio,
+                        specialty,
+                        experience_years,
                     ),
                 )
 
@@ -928,6 +936,10 @@ def add_shop_staff_indb(
                             "address": address,
                             "role_id": role_id,
                             "salary": salary,
+                            "profile_image": profile_image,
+                            "bio": bio,
+                            "specialty": specialty,
+                            "experience_years": experience_years,
                         },
                     }
 
@@ -1030,6 +1042,9 @@ def update_shop_staff_indb(
     role_id: int | None = None,
     salary=None,
     is_active: bool | None = None,
+    bio: str | None = None,
+    specialty: str | None = None,
+    experience_years: int | None = None,
 ):
     try:
         with get_connection() as con:
@@ -1037,7 +1052,7 @@ def update_shop_staff_indb(
                 cur.execute(
                     """
                     CALL public.sp_update_shop_staff(
-                        %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
                         NULL, NULL
                     );
                     """,
@@ -1048,6 +1063,9 @@ def update_shop_staff_indb(
                         role_id,
                         salary,
                         is_active,
+                        bio,
+                        specialty,
+                        experience_years,
                     ),
                 )
                 result = cur.fetchone()
@@ -1400,4 +1418,58 @@ def get_shop_slots_from_db(
             "status_code": -1,
             "message": "Unable to retrieve shop slots.",
             "slots": [],
+        }
+
+
+def get_shop_public_staff_indb(shop_id: int):
+    cursor_name = "shop_public_staff_cursor"
+    try:
+        with get_connection() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_shop_public_staff(
+                        %s, %s, NULL, NULL
+                    );
+                    """,
+                    (shop_id, cursor_name),
+                )
+                result = cur.fetchone()
+                if result is None:
+                    return {
+                        "status": 500,
+                        "error": "NO_RESPONSE",
+                        "message": "No response received from database.",
+                    }
+
+                _, status_code, status_message = result
+
+                if status_code != 200:
+                    return {
+                        "status": status_code,
+                        "error": "NOT_FOUND" if status_code == 404 else "FETCH_FAILED",
+                        "message": status_message,
+                    }
+
+            with con.cursor(row_factory=dict_row) as dict_cur:
+                dict_cur.execute(
+                    sql.SQL("FETCH ALL FROM {}").format(sql.Identifier(cursor_name))
+                )
+                staff_list = dict_cur.fetchall()
+                dict_cur.execute(
+                    sql.SQL("CLOSE {}").format(sql.Identifier(cursor_name))
+                )
+
+            return {
+                "status": 200,
+                "message": status_message,
+                "data": staff_list,
+            }
+
+    except psycopg.Error as e:
+        print("Get Shop Public Staff DB Error:", e)
+        return {
+            "status": 500,
+            "error": "DATABASE_ERROR",
+            "message": "Unable to fetch shop staff.",
         }

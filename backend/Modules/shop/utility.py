@@ -26,6 +26,7 @@ from .database import (
     update_shop_combo_indb,
     verify_shop_owner_indb,
     get_shop_slots_from_db,
+    get_shop_public_staff_indb,
 )
 
 
@@ -177,6 +178,10 @@ def add_shop_staff(
     address: str | None,
     role_id: int,
     salary,
+    profile_image: str | None = None,
+    bio: str | None = None,
+    specialty: str | None = None,
+    experience_years: int | None = None,
 ):
     return add_shop_staff_indb(
         owner_user_id,
@@ -188,6 +193,10 @@ def add_shop_staff(
         address,
         role_id,
         salary,
+        profile_image,
+        bio,
+        specialty,
+        experience_years,
     )
 
 
@@ -202,6 +211,9 @@ def update_shop_staff(
     role_id: int | None = None,
     salary=None,
     is_active: bool | None = None,
+    bio: str | None = None,
+    specialty: str | None = None,
+    experience_years: int | None = None,
 ):
     return update_shop_staff_indb(
         owner_user_id,
@@ -210,6 +222,9 @@ def update_shop_staff(
         role_id,
         salary,
         is_active,
+        bio,
+        specialty,
+        experience_years,
     )
 
 
@@ -272,3 +287,7 @@ def get_shop_slots(
     counter_id: int | None = None,
 ):
     return get_shop_slots_from_db(shop_id, service_id, booking_date, counter_id)
+
+
+def get_shop_public_staff(shop_id: int):
+    return get_shop_public_staff_indb(shop_id)
