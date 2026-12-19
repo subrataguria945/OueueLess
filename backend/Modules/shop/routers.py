@@ -43,6 +43,7 @@ from .utility import (
     update_shop_combo,
     generate_cloudinary_signature,
     get_shop_slots,
+    get_shop_public_staff,
 )
 
 router = APIRouter()
@@ -600,6 +601,10 @@ def add_shop_staff_route(
         address=data.address,
         role_id=data.role_id,
         salary=data.salary,
+        profile_image=data.profile_image,
+        bio=data.bio,
+        specialty=data.specialty,
+        experience_years=data.experience_years,
     )
 
     if response.get("status") != 201:
@@ -652,6 +657,9 @@ def update_shop_staff_route(
         role_id=data.role_id,
         salary=data.salary,
         is_active=data.is_active,
+        bio=data.bio,
+        specialty=data.specialty,
+        experience_years=data.experience_years,
     )
 
     if response.get("status") != 200:
@@ -840,3 +848,22 @@ def get_shop_slots_route(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=message or "Unable to retrieve shop slots.",
     )
+
+
+@router.get("/{shop_id}/staff/public")
+def get_shop_public_staff_route(
+    shop_id: int = Path(..., gt=0),
+):
+    response = get_shop_public_staff(shop_id=shop_id)
+
+    if response.get("status") != 200:
+        raise HTTPException(
+            status_code=response.get("status", 500),
+            detail=response.get("message", "Unable to fetch shop staff."),
+        )
+
+    return {
+        "status": "success",
+        "message": response["message"],
+        "data": response["data"],
+    }
