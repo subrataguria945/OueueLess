@@ -189,9 +189,13 @@ class CreateCounterRequest(BaseModel):
 
 
 class AddStaffRequest(BaseModel):
-    staff_user_id: int = Field(..., gt=0)
+    fullname: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    phone: str | None = None
+    address: str | None = None
     role_id: int = Field(..., gt=0)
-    salary: Decimal = Field(default=Decimal("0.00"), ge=0)
+    salary: Decimal | None = Field(default=None, ge=0)
 
 
 class UpdateStaffRequest(BaseModel):

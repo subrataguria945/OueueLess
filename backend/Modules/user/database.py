@@ -45,60 +45,133 @@ def update_user_indb(user_id, fullname, phone, profile_image, address):
         return {"status": 500, "error": "Error While Connecting DB"}
 
 
-def join_queue_indb(user_id, shop_id, service_id=None, combo_id=None):
+def join_queue_indb(
+    user_id,
+    shop_id,
+    service_id=None,
+    combo_id=None,
+    booking_mode_id: int = 1,
+    counter_id: int | None = None,
+    booking_date=None,
+    slot_start_time=None,
+    notes: str | None = None,
+):
     try:
         with get_connection() as con:
             with con.cursor() as cur:
+                # Combo offer booking uses sp_join_queue
+                if combo_id is not None:
+                    cur.execute(
+                        "CALL public.sp_join_queue(%s,%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
+                        (user_id, shop_id, service_id, combo_id),
+                    )
+
+                    result = cur.fetchone()
+                    if not result:
+                        con.rollback()
+                        return {
+                            "status": 500,
+                            "error": "NO_RESPONSE",
+                            "message": "No response received from database",
+                        }
+
+                    (
+                        token_id,
+                        token_number,
+                        queue_position,
+                        estimated_wait_minutes,
+                        status_code,
+                        status_message,
+                    ) = result
+
+                    if status_code == "SUCCESS":
+                        con.commit()
+                        return {
+                            "status": 200,
+                            "token_id": token_id,
+                            "token_number": token_number,
+                            "queue_position": queue_position,
+                            "estimated_wait_minutes": estimated_wait_minutes,
+                            "message": status_message,
+                        }
+
+                    con.rollback()
+                    return {
+                        "status": 400,
+                        "error": status_code,
+                        "message": status_message,
+                    }
+
+                # Single-service booking (LIVE or SLOT) uses sp_book_token
                 cur.execute(
-                    "CALL public.sp_join_queue(%s,%s,%s,%s,NULL,NULL,NULL,NULL,NULL,NULL);",
-                    (user_id, shop_id, service_id, combo_id),
+                    """
+                    CALL public.sp_book_token(
+                        %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                    );
+                    """,
+                    (
+                        user_id,
+                        shop_id,
+                        service_id,
+                        booking_mode_id,
+                        counter_id,
+                        booking_date,
+                        slot_start_time,
+                        notes,
+                    ),
                 )
 
                 result = cur.fetchone()
-
                 if not result:
                     con.rollback()
                     return {
                         "status": 500,
                         "error": "NO_RESPONSE",
-                        "message": "No response received from database"
+                        "message": "No response received from database",
                     }
 
                 (
                     token_id,
                     token_number,
+                    token_str,
+                    assigned_counter_id,
+                    slot_start_out,
+                    slot_end_out,
                     queue_position,
                     estimated_wait_minutes,
                     status_code,
-                    status_message
+                    status_message,
                 ) = result
 
-                if status_code == "SUCCESS":
+                if status_code == 1:
                     con.commit()
-
                     return {
                         "status": 200,
                         "token_id": token_id,
                         "token_number": token_number,
+                        "token_str": token_str,
+                        "counter_id": assigned_counter_id,
+                        "slot_start_time": slot_start_out.strftime("%H:%M") if slot_start_out else None,
+                        "slot_end_time": slot_end_out.strftime("%H:%M") if slot_end_out else None,
                         "queue_position": queue_position,
                         "estimated_wait_minutes": estimated_wait_minutes,
-                        "message": status_message
+                        "message": status_message,
                     }
 
                 con.rollback()
-
                 return {
-                    "status": 400,
-                    "error": status_code,
-                    "message": status_message
+                    "status": 400 if status_code == 0 else 500,
+                    "error": "BOOKING_FAILED" if status_code == 0 else "DATABASE_ERROR",
+                    "message": status_message,
                 }
 
     except psycopg.Error as e:
-        print("Join Queue DB Error:", e)
+        print("Join Queue / Book Token DB Error:", e)
         return {
             "status": 500,
             "error": "DATABASE_ERROR",
-            "message": str(e)
+            "message": str(e),
         }
 
 

@@ -870,7 +870,11 @@ def add_shop_counter_indb(
 def add_shop_staff_indb(
     owner_user_id: int,
     shop_id: int,
-    staff_user_id: int,
+    fullname: str,
+    email: str,
+    password: str,
+    phone: str | None,
+    address: str | None,
     role_id: int,
     salary,
 ):
@@ -880,14 +884,18 @@ def add_shop_staff_indb(
                 cur.execute(
                     """
                     CALL public.sp_add_shop_staff(
-                        %s, %s, %s, %s, %s,
-                        NULL, NULL, NULL
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        NULL, NULL, NULL, NULL
                     );
                     """,
                     (
                         owner_user_id,
                         shop_id,
-                        staff_user_id,
+                        fullname,
+                        email,
+                        password,
+                        phone,
+                        address,
                         role_id,
                         salary,
                     ),
@@ -903,7 +911,7 @@ def add_shop_staff_indb(
                         "message": "No response received from database.",
                     }
 
-                staff_id, status_code, status_message = result
+                staff_id, staff_user_id, status_code, status_message = result
 
                 if status_code == 1:
                     con.commit()
@@ -914,6 +922,10 @@ def add_shop_staff_indb(
                             "staff_id": staff_id,
                             "user_id": staff_user_id,
                             "shop_id": shop_id,
+                            "fullname": fullname,
+                            "email": email,
+                            "phone": phone,
+                            "address": address,
                             "role_id": role_id,
                             "salary": salary,
                         },
@@ -921,13 +933,20 @@ def add_shop_staff_indb(
 
                 con.rollback()
 
+                if status_code == -1:
+                    return {
+                        "status": 500,
+                        "error": "DATABASE_ERROR",
+                        "message": "Unable to add staff.",
+                    }
+
                 error_mapping = {
                     "Active owner account required.": (403, "FORBIDDEN"),
-                    "Shop not found or does not belong to this owner.": (404, "NOT_FOUND"),
-                    "Valid active staff user not found.": (404, "STAFF_NOT_FOUND"),
+                    "Active shop not found or does not belong to this owner.": (404, "NOT_FOUND"),
                     "Invalid staff role.": (400, "INVALID_ROLE"),
-                    "Salary cannot be negative or NULL.": (400, "INVALID_SALARY"),
-                    "Staff already assigned to this shop.": (409, "CONFLICT"),
+                    "Salary cannot be negative.": (400, "INVALID_SALARY"),
+                    "An account with this email already exists.": (409, "CONFLICT"),
+                    "Duplicate email or staff record detected.": (409, "CONFLICT"),
                 }
 
                 http_status, error_code = error_mapping.get(
@@ -1320,4 +1339,65 @@ def verify_shop_owner_indb(user_id: int, shop_id: int):
         return {
             "status": 500,
             "message": "Database error while verifying shop ownership.",
+        }
+
+
+def get_shop_slots_from_db(
+    shop_id: int,
+    service_id: int,
+    booking_date,
+    counter_id: int | None = None,
+):
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CALL public.sp_get_shop_slots(
+                        %s, %s, %s, %s,
+                        NULL, NULL, NULL
+                    )
+                    """,
+                    (shop_id, service_id, booking_date, counter_id),
+                )
+
+                result = cur.fetchone()
+                if result is None:
+                    raise RuntimeError("sp_get_shop_slots returned no result")
+
+                cursor_name, status_code, status_message = result
+                slots = []
+
+                if status_code == 1:
+                    cur.execute(
+                        sql.SQL("FETCH ALL FROM {}").format(
+                            sql.Identifier(cursor_name)
+                        )
+                    )
+                    rows = cur.fetchall()
+                    for row in rows:
+                        slots.append(
+                            {
+                                "slot_start_time": row[0].strftime("%H:%M") if row[0] else None,
+                                "slot_end_time": row[1].strftime("%H:%M") if row[1] else None,
+                                "slot_label": row[2],
+                                "available_counters_count": row[3],
+                                "is_available": row[4],
+                            }
+                        )
+                    cur.execute(
+                        sql.SQL("CLOSE {}").format(sql.Identifier(cursor_name))
+                    )
+
+                return {
+                    "status_code": status_code,
+                    "message": status_message,
+                    "slots": slots,
+                }
+    except psycopg.Error as e:
+        print("Get Shop Slots DB Error:", e)
+        return {
+            "status_code": -1,
+            "message": "Unable to retrieve shop slots.",
+            "slots": [],
         }

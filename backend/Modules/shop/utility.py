@@ -25,6 +25,7 @@ from .database import (
     get_shop_combos_indb,
     update_shop_combo_indb,
     verify_shop_owner_indb,
+    get_shop_slots_from_db,
 )
 
 
@@ -169,14 +170,22 @@ def add_shop_counter(
 def add_shop_staff(
     owner_user_id: int,
     shop_id: int,
-    staff_user_id: int,
+    fullname: str,
+    email: str,
+    password: str,
+    phone: str | None,
+    address: str | None,
     role_id: int,
     salary,
 ):
     return add_shop_staff_indb(
         owner_user_id,
         shop_id,
-        staff_user_id,
+        fullname,
+        email,
+        password,
+        phone,
+        address,
         role_id,
         salary,
     )
@@ -254,3 +263,12 @@ def generate_cloudinary_signature(user_id: int, shop_id: int, folder_suffix: str
             "folder": folder,
         },
     }
+
+
+def get_shop_slots(
+    shop_id: int,
+    service_id: int,
+    booking_date,
+    counter_id: int | None = None,
+):
+    return get_shop_slots_from_db(shop_id, service_id, booking_date, counter_id)
