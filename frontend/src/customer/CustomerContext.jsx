@@ -2,6 +2,9 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { loadCachedCustomerShops, fetchCustomerShops } from "../shopUtils";
 import { safeCacheJson, hasCustomerSession, clearCustomerSession } from "../apiClient";
+import { unsubscribeFromPushNotifications } from "../pushNotifications";
+import { runThemeTransition } from "../themeTransition";
+import { applyCustomerThemeToDom, getStoredCustomerTheme } from "./useCustomerTheme";
 import {
   fetchCustomerProfileFromApi,
   fetchCustomerBookingsFromApi,
@@ -27,14 +30,21 @@ export function CustomerProvider({ children }) {
   const navigate = useNavigate();
 
   // ── 1. Theme State (Light / Dark) ──────────────────────────────────
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem("ql_customer_theme") || "light";
-  });
+  const [theme, setTheme] = useState(() => getStoredCustomerTheme());
 
-  const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
-    localStorage.setItem("ql_customer_theme", nextTheme);
+  useEffect(() => {
+    applyCustomerThemeToDom(theme);
+  }, [theme]);
+
+  const toggleTheme = (event) => {
+    runThemeTransition(event, () => {
+      setTheme((prev) => {
+        const nextTheme = prev === "dark" ? "light" : "dark";
+        localStorage.setItem("ql_customer_theme", nextTheme);
+        applyCustomerThemeToDom(nextTheme);
+        return nextTheme;
+      });
+    });
   };
 
   // ── 2. Sidebar Mobile Drawer State ────────────────────────────────
@@ -81,12 +91,19 @@ export function CustomerProvider({ children }) {
 
   const updateProfile = async (updatedFields) => {
     try {
-      await updateCustomerProfileInApi({
+      const result = await updateCustomerProfileInApi({
         fullname: updatedFields.name ?? updatedFields.fullname,
         phone: updatedFields.phone,
         address: updatedFields.address ?? updatedFields.location,
         profile_image: updatedFields.avatarImg ?? updatedFields.profile_image,
       });
+      if (!result?.ok) {
+        throw new Error(
+          result?.supported === false
+            ? "Profile update API is currently unavailable."
+            : "Failed to update profile details."
+        );
+      }
       setCustomerProfile((prev) => ({ ...prev, ...updatedFields }));
       showToast("Profile details updated successfully!", "success");
     } catch (err) {
@@ -441,8 +458,14 @@ export function CustomerProvider({ children }) {
   };
 
   // ── 13. Logout Handler ────────────────────────────────────────────
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await unsubscribeFromPushNotifications();
     clearCustomerSession();
+    try {
+      sessionStorage.setItem("ql_intro_shown", "1");
+    } catch {
+      // Ignore storage errors
+    }
     setCustomerProfile({
       id: null,
       name: "",

@@ -18,6 +18,9 @@ import {
   hasCustomerSession,
   clearCustomerSession,
 } from "./apiClient";
+import { unsubscribeFromPushNotifications } from "./pushNotifications";
+import { NotificationBell } from "./components/NotificationBell";
+import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
 import {
   fetchCustomerProfileFromApi,
   fetchCustomerBookingsFromApi,
@@ -350,8 +353,14 @@ export function CustomerHome() {
   const [cancelTargetToken, setCancelTargetToken] = useState(null);
   const [isCancellingToken, setIsCancellingToken] = useState(false);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await unsubscribeFromPushNotifications();
     clearCustomerSession();
+    try {
+      sessionStorage.setItem("ql_intro_shown", "1");
+    } catch {
+      // Ignore storage errors
+    }
     handleClearLocation();
     setCurrentUser(null);
     setProfileData({ ...EMPTY_CUSTOMER_PROFILE });
@@ -920,8 +929,10 @@ export function CustomerHome() {
 
           {/* Action Buttons: Logged In Customer Pill (media_1795365502142_ab2f7431.png) or Login & Sign Up */}
           <div className="ql-nav-actions">
+            <CustomerThemeToggle />
             {currentUser ? (
               <div className="ql-nav-user-cluster">
+                <NotificationBell />
                 {activeToken && (
                   <button
                     type="button"

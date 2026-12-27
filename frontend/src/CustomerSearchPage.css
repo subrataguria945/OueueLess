@@ -327,3 +327,185 @@
     padding: 18px 14px 48px;
   }
 }
+
+/* ── SEARCH PAGE RESPONSIVE POLISH (TABLET & MOBILE) ────────────────────── */
+.ql-sp-root {
+  overflow-x: clip;
+}
+
+@media (max-width: 640px) {
+  .ql-sp-root .ql-nav-container {
+    min-height: 60px;
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .ql-sp-root .ql-logo-svg {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+  .ql-sp-root .ql-brand-title {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+  .ql-sp-root .ql-nav-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ql-sp-root .ql-nav-user-cluster {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .ql-sp-root .ql-customer-pill {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .ql-sp-root .ql-customer-pill-name {
+    display: none;
+  }
+  .ql-sp-root .ql-customer-pill-avatar {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .ql-sp-root .ql-btn-login,
+  .ql-sp-root .ql-btn-signup {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .ql-sp-root .ql-nav-token-text {
+    display: none;
+  }
+  .ql-sp-root .ql-nav-token-text-mobile {
+    display: inline;
+  }
+  .ql-sp-top-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .ql-sp-action-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .ql-sp-action-pills button {
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .ql-sp-hero {
+    padding: 16px 12px 18px;
+  }
+  .ql-sp-title {
+    font-size: 21px;
+    line-height: 1.25;
+  }
+  .ql-sp-quick-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .ql-sp-quick-row::-webkit-scrollbar {
+    display: none;
+  }
+  .ql-sp-quick-label,
+  .ql-sp-quick-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ql-sp-filter-left,
+  .ql-sp-filter-right {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ql-sp-filter-right {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .ql-sp-body {
+    padding: 14px 12px 36px;
+  }
+}
+
+/* ── CLEAN MOBILE MENU DRAWER ───────────────────────────────────────────── */
+.ql-sp-mobile-menu {
+  padding: 10px 14px 14px !important;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ql-sp-mobile-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ql-sp-mobile-item:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.ql-sp-mobile-item.active {
+  background: #eff6ff;
+  color: #1665d8;
+}
+
+.ql-sp-mobile-footer {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ql-sp-mobile-logout {
+  width: 100%;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ql-sp-mobile-logout:hover {
+  background: #fee2e2;
+}

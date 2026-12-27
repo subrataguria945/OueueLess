@@ -333,13 +333,18 @@ export async function updateCustomerProfileInApi({ fullname, phone, address, pro
     body: JSON.stringify(payload),
   });
 
+  const data = await res.json().catch(() => null);
   if (UNSUPPORTED_STATUSES.has(res.status)) {
-    return { supported: false, ok: false };
+    const serverMsg = formatApiError(data, "");
+    throw new Error(
+      serverMsg
+        ? `${serverMsg} (HTTP ${res.status})`
+        : `Profile update endpoint returned HTTP ${res.status}.`
+    );
   }
 
-  const data = await res.json().catch(() => null);
   if (!res.ok || data?.status === "failed" || data?.status === 404 || data?.error) {
-    throw new Error(formatApiError(data, "Failed to update profile."));
+    throw new Error(formatApiError(data, `Failed to update profile (HTTP ${res.status}).`));
   }
 
   persistUpdatedCustomerUser({
@@ -722,6 +727,10 @@ export async function bookCustomerTokenInApi({
     service_id: finalServiceId,
     ...rawPayload,
   });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("ql:notifications-refresh"));
+    setTimeout(() => window.dispatchEvent(new CustomEvent("ql:notifications-refresh")), 1500);
+  }
   return { supported: true, token: normalized, data };
 }
 
@@ -742,6 +751,10 @@ export async function cancelCustomerTokenInApi(tokenId) {
     const data = await res.json().catch(() => null);
     if (!res.ok || data?.status === "failed") {
       throw new Error(formatApiError(data, "Failed to cancel token."));
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("ql:notifications-refresh"));
+      setTimeout(() => window.dispatchEvent(new CustomEvent("ql:notifications-refresh")), 1500);
     }
     return { supported: true, data };
   } catch (err) {

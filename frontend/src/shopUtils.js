@@ -929,9 +929,17 @@ export async function fetchShopServicesFromApi(shopId) {
     return { ok: false, services: [], error: "Invalid shop ID." };
   }
   try {
-    let res = await authFetch(`${API_BASE}/shops/${shopId}/services`, { method: "GET" });
+    let res = await fetchWithTimeoutAndRetry(`${API_BASE}/shops/${shopId}/services`, {
+      method: "GET",
+      retry: false,
+      timeoutMs: 8000,
+    });
     if (res.status === 404 || res.status === 405) {
-      res = await authFetch(`${API_BASE}/shops/${shopId}`, { method: "GET" });
+      res = await fetchWithTimeoutAndRetry(`${API_BASE}/shops/${shopId}`, {
+        method: "GET",
+        retry: false,
+        timeoutMs: 8000,
+      });
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || data?.status === "failed") {

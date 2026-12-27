@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { authFetch, clearTokens, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError, resolveBackendUrl } from "../apiClient";
+import { unsubscribeFromPushNotifications } from "../pushNotifications";
 import { resolveShopImage } from "../shopUtils";
 import { parseWktPoint } from "../locationUtils";
+import { runThemeTransition } from "../themeTransition";
 import {
   API_BASE_URL,
   OWNERS_API_URL,
@@ -146,11 +148,13 @@ function mapApiShopToDashboard(s) {
 export function AdminProvider({ children }) {
   // ── THEME ─────────────────────────────────────────────────────────────
   const [theme, setTheme] = useState(() => localStorage.getItem("ql_admin_theme") || "light");
-  const toggleTheme = () => {
-    setTheme((prev) => {
-      const next = prev === "light" ? "dark" : "light";
-      localStorage.setItem("ql_admin_theme", next);
-      return next;
+  const toggleTheme = (event) => {
+    runThemeTransition(event, () => {
+      setTheme((prev) => {
+        const next = prev === "light" ? "dark" : "light";
+        localStorage.setItem("ql_admin_theme", next);
+        return next;
+      });
     });
   };
 
@@ -1050,20 +1054,23 @@ export function AdminProvider({ children }) {
     setEditUserError("");
 
     try {
-      try {
-        // 1. Update user profile & status via official PATCH /admin/users/{user_id} endpoint
-        await authFetch(`${USER_UPDATE_API_URL.replace(/\/+$/, "")}/${editingUser.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fullname: trimmedName,
-            email: trimmedEmail,
-            phone: cleanPhone || null,
-            address: (editUserForm.address || "").trim() || null,
-            status: editUserForm.status === "Active",
-          }),
-        }).catch(() => null);
-      } catch (err1) {}
+      const userId = editingUser.id ?? editingUser.user_id;
+      const res = await authFetch(`${USER_UPDATE_API_URL.replace(/\/+$/, "")}/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullname: trimmedName,
+          email: trimmedEmail,
+          phone: cleanPhone || null,
+          address: (editUserForm.address || "").trim() || null,
+          status: editUserForm.status === "Active",
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status === "failed" || data?.status === "error" || data?.error) {
+        throw new Error(formatApiError(data, "Could not update customer details."));
+      }
 
       // Update state in usersData
       setUsersData((prev) => {
@@ -1252,15 +1259,34 @@ export function AdminProvider({ children }) {
   const [ownerProfileTab, setOwnerProfileTab] = useState("overview");
 
   const [selectedUserDetail, setSelectedUserDetail] = useState(null);
-  const handleUpdateUserStatus = (userId, newStatus) => {
-    setUsersData((prev) => {
-      const updated = prev.map((u) => (u.id === userId ? { ...u, status: newStatus } : u));
-      if (selectedUserDetail && selectedUserDetail.id === userId) {
-        setSelectedUserDetail((curr) => ({ ...curr, status: newStatus }));
+  const handleUpdateUserStatus = async (userId, newStatus) => {
+    try {
+      const isActiveBool = newStatus === "Active";
+      const res = await authFetch(`${USER_UPDATE_API_URL.replace(/\/+$/, "")}/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: isActiveBool }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.status === "failed" || data?.status === "error" || data?.error) {
+        throw new Error(formatApiError(data, "Failed to update user status."));
       }
-      return updated;
-    });
-    showToast(`User status updated to ${newStatus}`, "success");
+
+      setUsersData((prev) =>
+        prev.map((u) =>
+          u.id === userId ? { ...u, status: newStatus, isActive: isActiveBool } : u
+        )
+      );
+      setSelectedUserDetail((curr) =>
+        curr && curr.id === userId
+          ? { ...curr, status: newStatus, isActive: isActiveBool }
+          : curr
+      );
+      showToast(`User status updated to ${newStatus}`, "success");
+    } catch (err) {
+      showToast(err.message || "Could not update user status.", "error");
+    }
   };
 
   const [selectedShopDetail, setSelectedShopDetail] = useState(null);
@@ -1303,10 +1329,11 @@ export function AdminProvider({ children }) {
   };
 
   // ── LOGOUT ────────────────────────────────────────────────────────────
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const token = getAccessToken();
+    await unsubscribeFromPushNotifications();
     if (token) {
-      fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
+      await fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});

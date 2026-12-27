@@ -8,6 +8,14 @@ import {
   clearCustomerSession,
 } from "./apiClient";
 import {
+  getNotificationPermission,
+  isPushSupported,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+} from "./pushNotifications";
+import { NotificationBell } from "./components/NotificationBell";
+import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
+import {
   fetchCustomerProfileFromApi,
   fetchCustomerBookingsFromApi,
   updateCustomerProfileInApi,
@@ -171,6 +179,11 @@ export function CustomerProfilePage() {
     newPass: "",
     confirmPass: "",
   });
+  const [showPass, setShowPass] = useState({
+    current: false,
+    newPass: false,
+    confirmPass: false,
+  });
 
   // Modals & Bookings Controls
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -278,15 +291,22 @@ export function CustomerProfilePage() {
   };
 
   const handleCropComplete = async (croppedDataUrl) => {
-    setProfileData((prev) => ({ ...prev, avatar: croppedDataUrl }));
-    localStorage.setItem("customerAvatar", croppedDataUrl);
-    persistUpdatedCustomerUser({ avatar: croppedDataUrl, profile_image: croppedDataUrl });
-    setCropModalOpen(false);
     try {
-      await updateCustomerProfileInApi({ profile_image: croppedDataUrl });
+      const result = await updateCustomerProfileInApi({ profile_image: croppedDataUrl });
+      if (!result?.ok) {
+        throw new Error(
+          result?.supported === false
+            ? "Profile photo update API is currently unavailable."
+            : "Could not sync profile photo to server."
+        );
+      }
+      setProfileData((prev) => ({ ...prev, avatar: croppedDataUrl }));
+      localStorage.setItem("customerAvatar", croppedDataUrl);
+      persistUpdatedCustomerUser({ avatar: croppedDataUrl, profile_image: croppedDataUrl });
+      setCropModalOpen(false);
       showToast("Profile photo updated successfully!", "success");
     } catch (err) {
-      showToast(err.message || "Saved locally, but could not sync photo to server.", "error");
+      showToast(err.message || "Could not update profile photo.", "error");
     }
   };
 
@@ -294,23 +314,42 @@ export function CustomerProfilePage() {
     e.preventDefault();
     setIsSavingProfile(true);
     try {
-      await updateCustomerProfileInApi({
-        fullname: profileData.name,
-        phone: profileData.phone,
-        address: profileData.location,
-        profile_image: profileData.avatar,
-      });
+      const nextName = (profileData.name || "").trim();
+      const nextPhone = (profileData.phone || "").trim();
+      const nextAddress = (profileData.address || profileData.location || "").trim();
+
+      const updatePayload = {
+        fullname: nextName,
+        phone: nextPhone,
+        address: nextAddress,
+      };
+
+      const result = await updateCustomerProfileInApi(updatePayload);
+      if (!result?.ok) {
+        throw new Error(
+          result?.supported === false
+            ? "Profile update API is currently unavailable."
+            : "Failed to save profile details."
+        );
+      }
+
+      setProfileData((prev) => ({
+        ...prev,
+        name: nextName,
+        fullname: nextName,
+        phone: nextPhone,
+        address: nextAddress,
+        location: nextAddress,
+      }));
       setCurrentUser((prev) =>
         prev
           ? {
             ...prev,
-            fullname: profileData.name,
-            name: profileData.name,
-            phone: profileData.phone,
-            address: profileData.location,
-            location: profileData.location,
-            avatar: profileData.avatar,
-            profile_image: profileData.avatar,
+            fullname: nextName,
+            name: nextName,
+            phone: nextPhone,
+            address: nextAddress,
+            location: nextAddress,
           }
           : prev
       );
@@ -411,8 +450,100 @@ export function CustomerProfilePage() {
     }
   };
 
-  const handleLogout = () => {
+  const [isEnablingPush, setIsEnablingPush] = useState(false);
+  const [pushStatus, setPushStatus] = useState(() => getNotificationPermission());
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+
+  useEffect(() => {
+    if (!isPushSupported()) return undefined;
+    let permObj = null;
+    let mounted = true;
+
+    const syncPushPermission = () => {
+      if (!mounted) return;
+      const next = getNotificationPermission();
+      setPushStatus((prev) => {
+        if (prev === "granted" && next !== "granted") {
+          setIsPushSubscribed(false);
+          unsubscribeFromPushNotifications().catch(() => {});
+        }
+        return next;
+      });
+      if (next === "granted" && navigator.serviceWorker?.getRegistration) {
+        navigator.serviceWorker
+          .getRegistration("/sw.js")
+          .then((reg) => reg?.pushManager?.getSubscription?.())
+          .then((sub) => {
+            if (mounted) setIsPushSubscribed(Boolean(sub));
+          })
+          .catch(() => {});
+      } else {
+        setIsPushSubscribed(false);
+      }
+    };
+
+    syncPushPermission();
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "notifications" })
+        .then((status) => {
+          if (!mounted) return;
+          permObj = status;
+          syncPushPermission();
+          status.onchange = syncPushPermission;
+        })
+        .catch(() => {});
+    }
+
+    window.addEventListener("focus", syncPushPermission);
+    document.addEventListener("visibilitychange", syncPushPermission);
+
+    return () => {
+      mounted = false;
+      if (permObj) permObj.onchange = null;
+      window.removeEventListener("focus", syncPushPermission);
+      document.removeEventListener("visibilitychange", syncPushPermission);
+    };
+  }, []);
+
+  const handleAllowNotifications = async () => {
+    if (getNotificationPermission() === "denied") {
+      showToast(
+        "Notifications are blocked in your browser. Click the site settings icon in the address bar → Notifications → Allow.",
+        "error"
+      );
+      return;
+    }
+    setIsEnablingPush(true);
+    try {
+      const result = await subscribeToPushNotifications({ requestPermission: true });
+      const nextPerm = getNotificationPermission();
+      setPushStatus(nextPerm);
+      if (result?.ok) {
+        setIsPushSubscribed(true);
+        showToast("Browser notifications allowed!", "success");
+      } else {
+        setIsPushSubscribed(false);
+        showToast(result?.message || "Could not enable notifications.", "error");
+      }
+    } catch (err) {
+      setPushStatus(getNotificationPermission());
+      setIsPushSubscribed(false);
+      showToast(err.message || "Could not enable notifications.", "error");
+    } finally {
+      setIsEnablingPush(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await unsubscribeFromPushNotifications();
     clearCustomerSession();
+    try {
+      sessionStorage.setItem("ql_intro_shown", "1");
+    } catch {
+      // Ignore storage errors
+    }
     setCurrentUser(null);
     setProfileData({ ...EMPTY_CUSTOMER_PROFILE });
     setActiveToken(null);
@@ -502,7 +633,7 @@ export function CustomerProfilePage() {
   const activeQrToken = qrTargetToken || activeToken;
 
   return (
-    <div className="ql-customer-root" style={{ background: "#f8fafc", minHeight: "100vh" }}>
+    <div className="ql-customer-root" style={{ minHeight: "100vh" }}>
       {/* ── TOP NAVBAR HEADER ─────────────────────────────────────────── */}
       <header className="ql-nav-header">
         <div className="ql-nav-container">
@@ -565,6 +696,8 @@ export function CustomerProfilePage() {
 
           {/* Right Action: Pill with Customer Name & SVG Chevron */}
           <div className="ql-nav-actions">
+            <CustomerThemeToggle />
+            <NotificationBell />
             <div className="ql-customer-pill-wrap" ref={profileMenuRef}>
               <button
                 type="button"
@@ -836,7 +969,32 @@ export function CustomerProfilePage() {
           </div>
 
           {/* Profile Navigation Tabs */}
-          <div className="ql-profile-nav-tabs">
+          <div
+            className="ql-profile-nav-tabs"
+            onWheel={(e) => {
+              if (e.deltaY !== 0 && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+            onMouseDown={(e) => {
+              const el = e.currentTarget;
+              if (e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+              const startX = e.pageX;
+              const startScroll = el.scrollLeft;
+              let moved = false;
+              const onMove = (ev) => {
+                const dx = ev.pageX - startX;
+                if (Math.abs(dx) > 5) moved = true;
+                if (moved) el.scrollLeft = startScroll - dx;
+              };
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove);
+                window.removeEventListener("mouseup", onUp);
+              };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            }}
+          >
             <button
               type="button"
               className={`ql-profile-tab-button ${activeTab === "details" ? "active" : ""}`}
@@ -905,10 +1063,9 @@ export function CustomerProfilePage() {
                     type="email"
                     className="ql-profile-input"
                     value={profileData.email}
-                    onChange={(e) =>
-                      setProfileData((prev) => ({ ...prev, email: e.target.value }))
-                    }
-                    required
+                    disabled
+                    style={{ background: "#f8fafc", color: "#64748b", cursor: "not-allowed" }}
+                    title="Email address cannot be changed here."
                   />
                 </div>
 
@@ -1089,6 +1246,7 @@ export function CustomerProfilePage() {
                   </div>
                 ) : (
                   <div
+                    className="ql-profile-empty-token-box"
                     style={{
                       padding: "24px",
                       borderRadius: "14px",
@@ -1099,7 +1257,7 @@ export function CustomerProfilePage() {
                       fontSize: "14px",
                     }}
                   >
-                    <p style={{ margin: "0 0 12px", fontWeight: 600, color: "#0f172a" }}>
+                    <p className="ql-profile-empty-token-title" style={{ margin: "0 0 12px", fontWeight: 600, color: "#0f172a" }}>
                       You don&apos;t have any active queue token right now.
                     </p>
                     <button
@@ -1115,7 +1273,7 @@ export function CustomerProfilePage() {
 
                 {/* History Toolbar: Filters + Search */}
                 <div className="ql-profile-bookings-head">
-                  <h3 style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
+                  <h3 className="ql-profile-bookings-title" style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
                     All Bookings &amp; History ({allBookings.length})
                   </h3>
                   <span style={{ fontSize: "12px", color: "#059669", fontWeight: 600 }}>
@@ -1196,13 +1354,15 @@ export function CustomerProfilePage() {
                           </span>
 
                           <div className="ql-profile-card-actions">
-                            <button
-                              type="button"
-                              className="ql-profile-mini-btn"
-                              onClick={() => openQrForToken(item)}
-                            >
-                              📱 QR Pass
-                            </button>
+                            {!String(item.status || "").toLowerCase().includes("cancel") && (
+                              <button
+                                type="button"
+                                className="ql-profile-mini-btn"
+                                onClick={() => openQrForToken(item)}
+                              >
+                                📱 QR Pass
+                              </button>
+                            )}
                             {item.shopId && (
                               <button
                                 type="button"
@@ -1263,68 +1423,61 @@ export function CustomerProfilePage() {
             {/* TAB 3: Turn Alerts */}
             {activeTab === "notifications" && (
               <div className="ql-profile-notifications-list" style={{ maxWidth: "760px" }}>
-                <div
-                  className="ql-profile-toggle-card"
-                  onClick={() =>
-                    setProfileData((prev) => ({ ...prev, smsAlerts: !prev.smsAlerts }))
-                  }
-                >
-                  <div className="ql-profile-toggle-info">
-                    <h4>📲 SMS Turn Notification</h4>
-                    <p>Receive an automatic SMS alert on your mobile when your turn is 2 persons away.</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={profileData.smsAlerts}
-                    onChange={() => { }}
-                    style={{ width: "20px", height: "20px", cursor: "pointer" }}
-                  />
-                </div>
-
-                <div
-                  className="ql-profile-toggle-card"
-                  onClick={() =>
-                    setProfileData((prev) => ({ ...prev, whatsappUpdates: !prev.whatsappUpdates }))
-                  }
-                >
-                  <div className="ql-profile-toggle-info">
-                    <h4>💬 WhatsApp Instant Live Pass</h4>
-                    <p>Receive digital QR pass directly on WhatsApp with real-time countdown &amp; counter updates.</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={profileData.whatsappUpdates}
-                    onChange={() => { }}
-                    style={{ width: "20px", height: "20px", cursor: "pointer" }}
-                  />
-                </div>
-
-                <div
-                  className="ql-profile-toggle-card"
-                  onClick={() =>
-                    setProfileData((prev) => ({ ...prev, soundAlerts: !prev.soundAlerts }))
-                  }
-                >
-                  <div className="ql-profile-toggle-info">
-                    <h4>🔔 Web Browser Audio Chime Bell</h4>
-                    <p>Play an audio bell chime sound on this browser tab when your token number is announced.</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={profileData.soundAlerts}
-                    onChange={() => { }}
-                    style={{ width: "20px", height: "20px", cursor: "pointer" }}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  className="ql-btn-modal-submit"
-                  style={{ alignSelf: "flex-start", marginTop: "14px", padding: "12px 26px" }}
-                  onClick={() => showToast("Turn alert preferences updated successfully!", "success")}
-                >
-                  Save Notification Preferences
-                </button>
+                {(() => {
+                  const isAllowedActive = pushStatus === "granted" && isPushSubscribed;
+                  const isBlockedActive = pushStatus === "denied" || (pushStatus === "granted" && !isPushSubscribed);
+                  return (
+                    <div
+                      className={`ql-profile-toggle-card ql-push-pref-card ${
+                        isAllowedActive ? "is-allowed" : isBlockedActive ? "is-blocked" : "is-default"
+                      }`}
+                      style={{
+                        cursor: "default",
+                        gap: "14px",
+                        flexWrap: "wrap",
+                        borderColor: isAllowedActive ? "#bbf7d0" : isBlockedActive ? "#fecaca" : "#dbeafe",
+                        background: isAllowedActive ? "#f0fdf4" : isBlockedActive ? "#fef2f2" : "#f8fbff",
+                      }}
+                    >
+                      <div className="ql-profile-toggle-info" style={{ flex: 1, minWidth: "220px" }}>
+                        <h4>🔔 Browser Push Notifications</h4>
+                        <p>
+                          {!isPushSupported()
+                            ? "Your browser does not support Web Push notifications."
+                            : isAllowedActive
+                            ? "Push alerts are active for this device. You will get notified when your turn is near."
+                            : pushStatus === "denied"
+                            ? "Blocked in browser settings. Click Allow for instructions or keep it blocked."
+                            : "Notifications are currently turned off for this device."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isPushSupported() || isEnablingPush || isAllowedActive}
+                        onClick={handleAllowNotifications}
+                        style={{
+                          height: "36px",
+                          padding: "0 16px",
+                          borderRadius: "9px",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          cursor: !isPushSupported() || isEnablingPush || isAllowedActive ? "default" : "pointer",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          border: isAllowedActive ? "1px solid #16a34a" : "1px solid #1665d8",
+                          background: isAllowedActive ? "#16a34a" : "#1665d8",
+                          color: "#ffffff",
+                        }}
+                      >
+                        {isEnablingPush
+                          ? "Enabling..."
+                          : isAllowedActive
+                          ? "✓ Allowed"
+                          : "Allow Notifications"}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -1333,42 +1486,155 @@ export function CustomerProfilePage() {
               <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: "16px", maxWidth: "600px" }}>
                 <div>
                   <label className="ql-profile-field-label">Current Password</label>
-                  <input
-                    type="password"
-                    className="ql-profile-input"
-                    placeholder="••••••••"
-                    value={passwordForm.current}
-                    onChange={(e) => setPasswordForm((p) => ({ ...p, current: e.target.value }))}
-                    required
-                  />
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                  <div>
-                    <label className="ql-profile-field-label">New Password</label>
+                  <div style={{ position: "relative" }}>
                     <input
-                      type="password"
+                      type={showPass.current ? "text" : "password"}
                       className="ql-profile-input"
-                      placeholder="At least 6 characters"
-                      value={passwordForm.newPass}
-                      onChange={(e) => setPasswordForm((p) => ({ ...p, newPass: e.target.value }))}
+                      style={{ paddingRight: "42px" }}
+                      placeholder="Enter current password"
+                      value={passwordForm.current}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, current: e.target.value }))}
                       required
                     />
+                    <button
+                      type="button"
+                      aria-label={showPass.current ? "Hide current password" : "Show current password"}
+                      onClick={() => setShowPass((s) => ({ ...s, current: !s.current }))}
+                      style={{
+                        position: "absolute",
+                        right: "10px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        border: "none",
+                        background: "transparent",
+                        color: "#64748b",
+                        cursor: "pointer",
+                        padding: "4px",
+                        display: "inline-flex",
+                      }}
+                    >
+                      {showPass.current ? (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px" }}>
+                  <div>
+                    <label className="ql-profile-field-label">New Password</label>
+                    <div style={{ position: "relative" }}>
+                      <input
+                        type={showPass.newPass ? "text" : "password"}
+                        className="ql-profile-input"
+                        style={{ paddingRight: "42px" }}
+                        placeholder="At least 6 characters"
+                        value={passwordForm.newPass}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, newPass: e.target.value }))}
+                        required
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPass.newPass ? "Hide new password" : "Show new password"}
+                        onClick={() => setShowPass((s) => ({ ...s, newPass: !s.newPass }))}
+                        style={{
+                          position: "absolute",
+                          right: "10px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          border: "none",
+                          background: "transparent",
+                          color: "#64748b",
+                          cursor: "pointer",
+                          padding: "4px",
+                          display: "inline-flex",
+                        }}
+                      >
+                        {showPass.newPass ? (
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                          </svg>
+                        ) : (
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="ql-profile-field-label">Confirm New Password</label>
-                    <input
-                      type="password"
-                      className="ql-profile-input"
-                      placeholder="Repeat new password"
-                      value={passwordForm.confirmPass}
-                      onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPass: e.target.value }))}
-                      required
-                    />
+                    <div style={{ position: "relative" }}>
+                      <input
+                        type={showPass.confirmPass ? "text" : "password"}
+                        className="ql-profile-input"
+                        style={{ paddingRight: "42px" }}
+                        placeholder="Repeat new password"
+                        value={passwordForm.confirmPass}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPass: e.target.value }))}
+                        required
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPass.confirmPass ? "Hide confirm password" : "Show confirm password"}
+                        onClick={() => setShowPass((s) => ({ ...s, confirmPass: !s.confirmPass }))}
+                        style={{
+                          position: "absolute",
+                          right: "10px",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          border: "none",
+                          background: "transparent",
+                          color: "#64748b",
+                          cursor: "pointer",
+                          padding: "4px",
+                          display: "inline-flex",
+                        }}
+                      >
+                        {showPass.confirmPass ? (
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                          </svg>
+                        ) : (
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                    {passwordForm.confirmPass.length > 0 && (
+                      <div
+                        style={{
+                          marginTop: "6px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          color: passwordForm.newPass === passwordForm.confirmPass ? "#16a34a" : "#dc2626",
+                        }}
+                      >
+                        {passwordForm.newPass === passwordForm.confirmPass
+                          ? "✓ Passwords match"
+                          : "Passwords do not match"}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "14px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginTop: "14px" }}>
                   <button type="submit" className="ql-btn-modal-submit" style={{ padding: "11px 26px" }}>
                     Update Password
                   </button>
@@ -1591,8 +1857,11 @@ export function CustomerProfilePage() {
 
       {/* Toast */}
       {toast.visible && (
-        <div className="ql-toast">
-          <span>{toast.type === "success" ? "✅" : "ℹ️"}</span>
+        <div
+          className="ql-toast"
+          style={toast.type === "error" ? { borderLeftColor: "#dc2626" } : undefined}
+        >
+          <span>{toast.type === "success" ? "✅" : toast.type === "error" ? "❌" : "ℹ️"}</span>
           <span style={{ fontSize: "13.5px", fontWeight: 600 }}>{toast.message}</span>
         </div>
       )}

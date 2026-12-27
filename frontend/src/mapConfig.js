@@ -154,13 +154,26 @@ export function parseCoordinatesOrMapUrl(rawInput) {
 /**
  * Builds an external Google Maps directions URL for a shop.
  */
-export function buildGoogleMapsDirectionsUrl({ latitude, longitude, address, name }) {
+export function buildGoogleMapsDirectionsUrl({ latitude, longitude, address, name, origin }) {
   const lat = Number(latitude);
   const lng = Number(longitude);
-  if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lng}`)}`;
-  }
+  const hasDestCoords = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
   const query = [name, address].filter(Boolean).join(", ");
-  if (!query) return "";
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+
+  const destination = hasDestCoords ? `${lat},${lng}` : query;
+  if (!destination) return "";
+
+  const params = new URLSearchParams({
+    api: "1",
+    destination,
+    travelmode: "driving",
+  });
+
+  const oLat = Number(origin?.lat ?? origin?.latitude);
+  const oLng = Number(origin?.lng ?? origin?.longitude);
+  if (Number.isFinite(oLat) && Number.isFinite(oLng) && (oLat !== 0 || oLng !== 0)) {
+    params.set("origin", `${oLat},${oLng}`);
+  }
+
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
