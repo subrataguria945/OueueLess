@@ -12,6 +12,7 @@ from .email import (
     send_ticket_booked_email,
     send_ticket_cancelled_email,
 )
+from .push import send_push_to_user
 from .store import create_notification
 
 
@@ -25,26 +26,42 @@ def notify_ticket_booked(
         if not ctx:
             return
 
-        # 1. In-app notification for customer
+        # 1. In-app notification + Web Push for customer
         if ctx.get("customer_user_id"):
+            msg = f"Your token {ctx['token_str']} at {ctx['shop_name']} is booked."
             create_notification(
                 user_id=ctx["customer_user_id"],
                 title="Ticket Confirmed",
-                message=f"Your token {ctx['token_str']} at {ctx['shop_name']} is booked.",
+                message=msg,
                 notif_type="TOKEN_BOOKED",
                 reference_type="TOKEN",
                 reference_id=token_id,
             )
+            send_push_to_user(
+                user_id=ctx["customer_user_id"],
+                title="Ticket Confirmed",
+                body=msg,
+                url="/tokens",
+                data={"type": "TOKEN_BOOKED", "token_id": token_id},
+            )
 
-        # 2. In-app notification for preferred staff (if any)
+        # 2. In-app notification + Web Push for preferred staff (if any)
         if ctx.get("preferred_staff_user_id"):
+            staff_msg = f"Token {ctx['token_str']} ({ctx['item_name'] or 'Service'}) booked with you."
             create_notification(
                 user_id=ctx["preferred_staff_user_id"],
                 title="New Booking Assigned",
-                message=f"Token {ctx['token_str']} ({ctx['item_name'] or 'Service'}) booked with you.",
+                message=staff_msg,
                 notif_type="STAFF_NEW_BOOKING",
                 reference_type="TOKEN",
                 reference_id=token_id,
+            )
+            send_push_to_user(
+                user_id=ctx["preferred_staff_user_id"],
+                title="New Booking Assigned",
+                body=staff_msg,
+                url="/dashboard",
+                data={"type": "STAFF_NEW_BOOKING", "token_id": token_id},
             )
 
         # 3. Email confirmation for customer
@@ -76,26 +93,42 @@ def notify_ticket_cancelled(token_id: int, cancelled_by: str = "customer") -> No
 
         who_text = "by the shop" if cancelled_by == "shop" else "as requested"
 
-        # 1. In-app notification for customer
+        # 1. In-app notification + Web Push for customer
         if ctx.get("customer_user_id"):
+            msg = f"Your token {ctx['token_str']} at {ctx['shop_name']} was cancelled {who_text}."
             create_notification(
                 user_id=ctx["customer_user_id"],
                 title="Ticket Cancelled",
-                message=f"Your token {ctx['token_str']} at {ctx['shop_name']} was cancelled {who_text}.",
+                message=msg,
                 notif_type="TOKEN_CANCELLED",
                 reference_type="TOKEN",
                 reference_id=token_id,
             )
+            send_push_to_user(
+                user_id=ctx["customer_user_id"],
+                title="Ticket Cancelled",
+                body=msg,
+                url="/tokens",
+                data={"type": "TOKEN_CANCELLED", "token_id": token_id},
+            )
 
         # 2. Notify preferred staff if customer cancelled
         if cancelled_by == "customer" and ctx.get("preferred_staff_user_id"):
+            staff_msg = f"Customer cancelled token {ctx['token_str']}."
             create_notification(
                 user_id=ctx["preferred_staff_user_id"],
                 title="Booking Cancelled",
-                message=f"Customer cancelled token {ctx['token_str']}.",
+                message=staff_msg,
                 notif_type="STAFF_TOKEN_CANCELLED",
                 reference_type="TOKEN",
                 reference_id=token_id,
+            )
+            send_push_to_user(
+                user_id=ctx["preferred_staff_user_id"],
+                title="Booking Cancelled",
+                body=staff_msg,
+                url="/dashboard",
+                data={"type": "STAFF_TOKEN_CANCELLED", "token_id": token_id},
             )
 
         # 3. Email cancellation for customer
@@ -120,15 +153,23 @@ def notify_service_completed(token_id: int) -> None:
         if not ctx:
             return
 
-        # 1. In-app notification for customer
+        # 1. In-app notification + Web Push for customer
         if ctx.get("customer_user_id"):
+            msg = f"Your service for token {ctx['token_str']} at {ctx['shop_name']} is complete."
             create_notification(
                 user_id=ctx["customer_user_id"],
                 title="Service Completed",
-                message=f"Your service for token {ctx['token_str']} at {ctx['shop_name']} is complete.",
+                message=msg,
                 notif_type="TOKEN_COMPLETED",
                 reference_type="TOKEN",
                 reference_id=token_id,
+            )
+            send_push_to_user(
+                user_id=ctx["customer_user_id"],
+                title="Service Completed",
+                body=msg,
+                url="/tokens",
+                data={"type": "TOKEN_COMPLETED", "token_id": token_id},
             )
 
         # 2. Email receipt for customer
@@ -157,13 +198,21 @@ def notify_token_called(token_id: int) -> None:
             return
 
         counter_info = f" at {ctx['counter_name']}" if ctx.get("counter_name") else ""
+        msg = f"Token {ctx['token_str']} has been called at {ctx['shop_name']}{counter_info}."
         create_notification(
             user_id=ctx["customer_user_id"],
             title="Your Turn!",
-            message=f"Token {ctx['token_str']} has been called at {ctx['shop_name']}{counter_info}.",
+            message=msg,
             notif_type="TOKEN_CALLED",
             reference_type="TOKEN",
             reference_id=token_id,
+        )
+        send_push_to_user(
+            user_id=ctx["customer_user_id"],
+            title="Your Turn!",
+            body=msg,
+            url="/tokens",
+            data={"type": "TOKEN_CALLED", "token_id": token_id},
         )
     except Exception as exc:
         print(f"[Notification Task] notify_token_called failed for token_id={token_id}: {exc}")
@@ -185,13 +234,21 @@ def notify_token_status_changed(token_id: int, action: str) -> None:
             return
         title, notif_type, phrase = labels[action]
         counter_info = f" at {ctx['counter_name']}" if ctx.get("counter_name") else ""
+        msg = f"Token {ctx['token_str']} at {ctx['shop_name']} {phrase}{counter_info}."
         create_notification(
             user_id=ctx["customer_user_id"],
             title=title,
-            message=f"Token {ctx['token_str']} at {ctx['shop_name']} {phrase}{counter_info}.",
+            message=msg,
             notif_type=notif_type,
             reference_type="TOKEN",
             reference_id=token_id,
+        )
+        send_push_to_user(
+            user_id=ctx["customer_user_id"],
+            title=title,
+            body=msg,
+            url="/tokens",
+            data={"type": notif_type, "token_id": token_id},
         )
     except Exception as exc:
         print(f"[Notification Task] notify_token_status_changed failed for token_id={token_id}: {exc}")
@@ -286,16 +343,24 @@ def notify_counter_assigned(shop_id: int, counter_id: int) -> None:
     try:
         tokens = get_waiting_tokens_for_counter(shop_id, counter_id)
         for t in tokens:
+            msg = (
+                f"Your token {t['token_str']} at {t['shop_name']} "
+                f"is assigned to {t['counter_name']}."
+            )
             create_notification(
                 user_id=t["customer_user_id"],
                 title="Counter Assigned",
-                message=(
-                    f"Your token {t['token_str']} at {t['shop_name']} "
-                    f"is assigned to {t['counter_name']}."
-                ),
+                message=msg,
                 notif_type="COUNTER_ASSIGNED",
                 reference_type="TOKEN",
                 reference_id=t["token_id"],
+            )
+            send_push_to_user(
+                user_id=t["customer_user_id"],
+                title="Counter Assigned",
+                body=msg,
+                url="/tokens",
+                data={"type": "COUNTER_ASSIGNED", "token_id": t["token_id"]},
             )
     except Exception as exc:
         print(

@@ -36,3 +36,17 @@ class ShopLocationResponse(BaseModel):
     status: str
     message: str
     data: list[ShopLocation]
+
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str = Field(..., min_length=1)
+    auth: str = Field(..., min_length=1)
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=1)
+    keys: PushSubscriptionKeys
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=1)

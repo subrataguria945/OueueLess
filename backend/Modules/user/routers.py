@@ -1,6 +1,11 @@
 from datetime import date, datetime
 import psycopg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Path
+from Library.Notification.push import (
+    delete_push_subscription,
+    get_vapid_public_key,
+    save_push_subscription,
+)
 from Library.Notification.store import (
     get_user_notifications_indb,
     mark_all_notifications_read_indb,
@@ -11,7 +16,13 @@ from Library.Notification.tasks import (
     notify_ticket_cancelled,
 )
 from Library.Security.gatekeeper import require_active_user
-from .models import UpdateUserRequest, JoinQueueRequest, ShopLocationResponse
+from .models import (
+    UpdateUserRequest,
+    JoinQueueRequest,
+    ShopLocationResponse,
+    PushSubscribeRequest,
+    PushUnsubscribeRequest,
+)
 from .utility import (
     update_user as update_user_details,
     join_queue,
@@ -236,3 +247,60 @@ def mark_notification_read_route(
         "message": "Notification marked as read",
         "data": updated,
     }
+
+
+@router.get("/push/public-key")
+def get_push_public_key_route():
+    public_key = get_vapid_public_key()
+    if not public_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Web Push is not configured on the server",
+        )
+    return {
+        "status": "success",
+        "data": {"public_key": public_key},
+    }
+
+
+@router.post("/push/subscribe")
+def subscribe_push_route(
+    data: PushSubscribeRequest,
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        sub = save_push_subscription(
+            user_id=user_id,
+            endpoint=data.endpoint,
+            p256dh=data.keys.p256dh,
+            auth=data.keys.auth,
+        )
+        return {
+            "status": "success",
+            "message": "Push subscription saved",
+            "data": sub,
+        }
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save push subscription",
+        ) from exc
+
+
+@router.delete("/push/subscribe")
+def unsubscribe_push_route(
+    data: PushUnsubscribeRequest,
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        deleted = delete_push_subscription(user_id=user_id, endpoint=data.endpoint)
+        return {
+            "status": "success",
+            "message": "Push subscription removed" if deleted else "Subscription not found",
+            "data": {"deleted": deleted},
+        }
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to remove push subscription",
+        ) from exc
