@@ -2,12 +2,29 @@ import { useEffect, useState } from "react";
 import "./QueueLessSplash.css";
 
 const INTRO_SESSION_KEY = "ql_intro_shown";
+let introPlayedInMemory = false;
+
+export function markIntroShown() {
+  introPlayedInMemory = true;
+  try {
+    sessionStorage.setItem(INTRO_SESSION_KEY, "1");
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function QueueLessSplash() {
   const [visible, setVisible] = useState(() => {
+    if (introPlayedInMemory) return false;
     try {
-      return !sessionStorage.getItem(INTRO_SESSION_KEY);
+      const alreadyShown = Boolean(sessionStorage.getItem(INTRO_SESSION_KEY));
+      if (!alreadyShown) {
+        introPlayedInMemory = true;
+        sessionStorage.setItem(INTRO_SESSION_KEY, "1");
+      }
+      return !alreadyShown;
     } catch {
+      introPlayedInMemory = true;
       return true;
     }
   });
@@ -16,11 +33,7 @@ export function QueueLessSplash() {
   useEffect(() => {
     if (!visible) return undefined;
 
-    try {
-      sessionStorage.setItem(INTRO_SESSION_KEY, "1");
-    } catch {
-      // Ignore storage errors
-    }
+    markIntroShown();
 
     const exitTimer = setTimeout(() => {
       setExiting(true);

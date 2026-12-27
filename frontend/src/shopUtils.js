@@ -931,14 +931,14 @@ export async function fetchShopServicesFromApi(shopId) {
   try {
     let res = await fetchWithTimeoutAndRetry(`${API_BASE}/shops/${shopId}/services`, {
       method: "GET",
-      retry: true,
-      timeoutMs: 25000,
+      retry: false,
+      timeoutMs: 8000,
     });
     if (res.status === 404 || res.status === 405) {
       res = await fetchWithTimeoutAndRetry(`${API_BASE}/shops/${shopId}`, {
         method: "GET",
-        retry: true,
-        timeoutMs: 25000,
+        retry: false,
+        timeoutMs: 8000,
       });
     }
     const data = await res.json().catch(() => null);

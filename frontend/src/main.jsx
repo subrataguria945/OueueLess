@@ -6,7 +6,14 @@ import { CustomerHome } from './CustomerHome.jsx';
 import { warmupBackendServer } from './authApi';
 import { preloadCustomerShops } from './shopUtils';
 import { applyCustomerThemeToDom, getStoredCustomerTheme } from './customer/useCustomerTheme';
+import { markIntroShown } from './components/QueueLessSplash';
 import './customerDarkTheme.css';
+
+// If user opened directly on an inner route (/search, /shop/:id, /profile, etc.),
+// never replay the Home intro splash when they later navigate back to "/".
+if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+  markIntroShown();
+}
 
 // Lazy-load secondary & role routes so initial JS bundle stays small and fast
 const CustomerSearchPage = lazy(() => import('./CustomerSearchPage.jsx').then((m) => ({ default: m.CustomerSearchPage })));

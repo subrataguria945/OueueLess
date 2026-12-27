@@ -2305,9 +2305,21 @@
 }
 
 @media (max-width: 640px) {
+  .ql-sd-service-carousel {
+    flex-direction: column;
+    overflow-x: visible;
+    scroll-snap-type: none;
+    scroll-behavior: auto;
+    padding: 2px 0;
+    gap: 10px;
+    cursor: default;
+  }
   .ql-sd-service-carousel .ql-sd-choice-card {
-    flex: 0 0 82%;
+    flex: 1 1 auto;
+    width: 100%;
     min-width: 0;
+    min-height: auto;
+    box-sizing: border-box;
   }
   .ql-sd-carousel-arrow {
     display: none;

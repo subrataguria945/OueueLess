@@ -3,10 +3,10 @@ import { flushSync } from "react-dom";
 let activeThemeTransition = null;
 
 /**
- * Runs a silky-smooth GPU-composited circular reveal animation expanding
- * outward from the clicked Dark/Light mode button using the View Transitions API.
- * Temporarily disables CSS transitions so the captured snapshot is crisp with
- * zero mid-fade flicker or lag.
+ * Runs a silky-smooth GPU-composited theme switch:
+ * - Desktop (fine pointer): circular reveal expanding from the clicked button.
+ * - Mobile / touch devices: lightweight 220ms opacity crossfade (zero clip-path lag!).
+ * Temporarily disables CSS transitions so the snapshot is crisp with no flicker.
  */
 export function runThemeTransition(event, applyTheme) {
   if (typeof applyTheme !== "function") return;
@@ -33,6 +33,10 @@ export function runThemeTransition(event, applyTheme) {
     }
     activeThemeTransition = null;
   }
+
+  const isMobileOrTouch =
+    window.matchMedia?.("(hover: none), (pointer: coarse)").matches ||
+    window.innerWidth <= 900;
 
   let x = window.innerWidth / 2;
   let y = window.innerHeight / 2;
@@ -79,20 +83,21 @@ export function runThemeTransition(event, applyTheme) {
 
   transition.ready
     .then(() => {
-      const anim = root.animate(
-        {
-          clipPath: [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${endRadius}px at ${x}px ${y}px)`,
-          ],
-        },
-        {
-          duration: 620,
-          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-          pseudoElement: "::view-transition-new(root)",
-          fill: "forwards",
-        }
-      );
+      const keyframes = isMobileOrTouch
+        ? { opacity: [0, 1] }
+        : {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          };
+
+      const anim = root.animate(keyframes, {
+        duration: isMobileOrTouch ? 220 : 480,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        pseudoElement: "::view-transition-new(root)",
+        fill: "forwards",
+      });
       anim.finished.catch(() => {});
     })
     .catch(() => {

@@ -235,7 +235,7 @@ export function CustomerShopDetailsPage() {
       });
 
       // Fetch live services directly from public GET /shops/{shop_id}/services
-      // (no auth gate, no local cache, automatic silent retry on transient failure)
+      // (no auth gate, no local cache, fast silent auto-retry on transient failure)
       const loadServicesWithSilentRetry = async (attempts = 3) => {
         if (active) setIsServicesLoading(true);
         for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -249,7 +249,7 @@ export function CustomerShopDetailsPage() {
             return srvPayload;
           }
           if (attempt < attempts - 1) {
-            await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+            await new Promise((resolve) => setTimeout(resolve, 500 + attempt * 600));
           }
         }
         if (active) setIsServicesLoading(false);
@@ -258,60 +258,64 @@ export function CustomerShopDetailsPage() {
 
       const servicesPromise = loadServicesWithSilentRetry(3);
 
-      // Fire secondary requests in parallel without blocking initial render
-      if (!shop) {
-        fetchCustomerShops()
-          .then((allList) => {
-            if (!active || !Array.isArray(allList)) return;
-            const matched = allList.find((s) => String(s?.id) === String(shopId));
-            if (matched) setShop((prev) => ({ ...prev, ...matched }));
+      // Prioritize services first so Render doesn't queue secondary calls ahead of it;
+      // then silently fetch secondary details in the background.
+      servicesPromise.finally(() => {
+        if (!active) return;
+
+        if (!shop) {
+          fetchCustomerShops()
+            .then((allList) => {
+              if (!active || !Array.isArray(allList)) return;
+              const matched = allList.find((s) => String(s?.id) === String(shopId));
+              if (matched) setShop((prev) => ({ ...prev, ...matched }));
+            })
+            .catch(() => {});
+        }
+
+        fetchShopCombosFromApi(shopId, { includeInactive: false })
+          .then((cmbPayload) => {
+            if (!active || !cmbPayload?.ok || !Array.isArray(cmbPayload.combos)) return;
+            const nowMs = Date.now();
+            const activeValidCombos = cmbPayload.combos.filter((c) => {
+              if (!c.isActive) return false;
+              if (c.validFrom && new Date(c.validFrom).getTime() > nowMs) return false;
+              if (c.validUntil && new Date(c.validUntil).getTime() < nowMs) return false;
+              return true;
+            });
+            setShopCombos(activeValidCombos);
           })
           .catch(() => {});
-      }
 
-      fetchShopCombosFromApi(shopId, { includeInactive: false })
-        .then((cmbPayload) => {
-          if (!active || !cmbPayload?.ok || !Array.isArray(cmbPayload.combos)) return;
-          const nowMs = Date.now();
-          const activeValidCombos = cmbPayload.combos.filter((c) => {
-            if (!c.isActive) return false;
-            if (c.validFrom && new Date(c.validFrom).getTime() > nowMs) return false;
-            if (c.validUntil && new Date(c.validUntil).getTime() < nowMs) return false;
-            return true;
-          });
-          setShopCombos(activeValidCombos);
-        })
-        .catch(() => {});
-
-      fetchPublicShopStaffFromApi(shopId)
-        .then((stfPayload) => {
-          if (active && stfPayload?.ok && Array.isArray(stfPayload.staff)) {
-            setStaffList(stfPayload.staff.filter((st) => st.isActive !== false));
-          }
-        })
-        .catch(() => {});
-
-      if (hasCustomerSession()) {
-
-        fetchShopCountersFromApi(shopId)
-          .then((cntPayload) => {
-            if (active && cntPayload?.ok && Array.isArray(cntPayload.counters) && cntPayload.counters.length > 0) {
-              setCountersListData(cntPayload.counters);
+        fetchPublicShopStaffFromApi(shopId)
+          .then((stfPayload) => {
+            if (active && stfPayload?.ok && Array.isArray(stfPayload.staff)) {
+              setStaffList(stfPayload.staff.filter((st) => st.isActive !== false));
             }
           })
           .catch(() => {});
 
-        fetchCustomerBookingsFromApi()
-          .then((bookings) => {
-            if (!active || !bookings?.supported) return;
-            const allHist = Array.isArray(bookings.history) ? bookings.history : [];
-            setCustomerTokensList(allHist);
-            if (bookings.activeToken && String(bookings.activeToken.shopId) === String(shopId)) {
-              setBookedToken(bookings.activeToken);
-            }
-          })
-          .catch(() => {});
-      }
+        if (hasCustomerSession()) {
+          fetchShopCountersFromApi(shopId)
+            .then((cntPayload) => {
+              if (active && cntPayload?.ok && Array.isArray(cntPayload.counters) && cntPayload.counters.length > 0) {
+                setCountersListData(cntPayload.counters);
+              }
+            })
+            .catch(() => {});
+
+          fetchCustomerBookingsFromApi()
+            .then((bookings) => {
+              if (!active || !bookings?.supported) return;
+              const allHist = Array.isArray(bookings.history) ? bookings.history : [];
+              setCustomerTokensList(allHist);
+              if (bookings.activeToken && String(bookings.activeToken.shopId) === String(shopId)) {
+                setBookedToken(bookings.activeToken);
+              }
+            })
+            .catch(() => {});
+        }
+      });
 
       try {
         await Promise.allSettled([detailsPromise, servicesPromise]);

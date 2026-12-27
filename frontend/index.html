@@ -80,7 +80,6 @@
       }
       ::view-transition-new(root) {
         z-index: 9999;
-        will-change: clip-path;
       }
       html.ql-theme-switching *,
       html.ql-theme-switching *::before,
@@ -184,13 +183,15 @@
         user-select: none;
       }
 
-      /* Ensure clickable items always show pointer */
+      /* Ensure clickable items always show pointer & respond instantly on touch */
       button,
       a,
       select,
       [role="button"],
       [onclick] {
         cursor: pointer !important;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
       }
     </style>
   </head>
