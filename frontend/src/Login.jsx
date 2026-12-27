@@ -8,6 +8,10 @@ import { checkIsAdmin, checkIsOwner, checkIsStaff, decodeJwt, formatName } from 
 import { authFetch, clearTokens, clearCustomerSession, formatApiError, resolveBackendUrl, safeStoreUserRecord } from "./apiClient";
 import { fetchCustomerShops } from "./shopUtils";
 import { fetchCustomerBookingsFromApi, fetchCustomerProfileFromApi } from "./customer/customerApi";
+import {
+  isPushSupported,
+  subscribeToPushNotifications,
+} from "./pushNotifications";
 import { QueueLessLoader } from "./components/QueueLessLoader";
 
 const API_BASE = (
@@ -209,6 +213,14 @@ export function Login({
       return;
     }
 
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      showTemporaryError(
+        "No internet connection. Please check your network and try again.",
+        4000
+      );
+      return;
+    }
+
     setLoginError("");
     setLoginSuccess("");
     setIsForgotLoading(true);
@@ -232,9 +244,22 @@ export function Login({
           data?.error ||
           "";
 
+        const isOfflineOrProxyError =
+          (typeof navigator !== "undefined" && navigator.onLine === false) ||
+          response.status === 0 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          (response.status >= 500 && !rawErr);
+
         let errorMsg = rawErr;
         const lower = String(rawErr).toLowerCase();
-        if (
+        if (isOfflineOrProxyError) {
+          errorMsg =
+            typeof navigator !== "undefined" && navigator.onLine === false
+              ? "No internet connection. Please check your network and try again."
+              : "Unable to reach the server. Please check your internet connection.";
+        } else if (
           lower.includes("not found") ||
           lower.includes("does not exist") ||
           response.status === 404
@@ -257,7 +282,9 @@ export function Login({
     } catch {
       setIsForgotLoading(false);
       showTemporaryError(
-        "Unable to reach the server. Please check your internet connection.",
+        typeof navigator !== "undefined" && navigator.onLine === false
+          ? "No internet connection. Please check your network and try again."
+          : "Unable to reach the server. Please check your internet connection.",
         3500
       );
     }
@@ -296,6 +323,11 @@ export function Login({
         } else if (checkIsOwner({ user: storedUser, role: storedRole, token: existingToken, email: storedUser?.email })) {
           window.location.href = "/owner";
         } else {
+          try {
+            sessionStorage.setItem("ql_intro_shown", "1");
+          } catch {
+            // Ignore storage errors
+          }
           window.location.href = "/";
         }
       }
@@ -412,7 +444,7 @@ export function Login({
   const DEMO_LOGIN_ACCOUNTS = {
     owner: { email: "rajesh.owner@example.com", password: "Owner@1234" },
     staff: { email: "ananya.staff@example.com", password: "Staff@1234" },
-    customer: { email: "sujitkar2005@gmail.com", password: "Sujit@123" },
+    customer: { email: "creaze65@gmail.com", password: "Sneha@123" },
   };
 
   const handleDemoLogin = async (demoType) => {
@@ -451,6 +483,16 @@ export function Login({
       setLoginError("Please enter your password.");
       return;
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setLoginError("No internet connection. Please check your network and try again.");
+      return;
+    }
+
+    // Request browser notification permission right on the login click (keeps user gesture alive)
+    const notificationPermPromise =
+      isPushSupported() && Notification.permission === "default"
+        ? Notification.requestPermission().catch(() => "default")
+        : null;
 
     setIsLoginLoading(true);
 
@@ -591,7 +633,12 @@ export function Login({
           setIsLoginLoading(false);
           setLoginSuccess(`Shop Owner login successful! Welcome, ${ownerFullname}`);
           setPreloadStatus("Loading your shops & owner dashboard...");
-          const ownerPreloads = [authFetch(`${API_BASE}/users/me`, { method: "GET" })];
+          const ownerPreloads = [
+            authFetch(`${API_BASE}/users/me`, { method: "GET" }),
+            (notificationPermPromise || Promise.resolve()).then(() =>
+              subscribeToPushNotifications({ requestPermission: false }).catch(() => {})
+            ),
+          ];
           if (ownerUser.owner_id) {
             ownerPreloads.push(
               authFetch(`${API_BASE}/owners/shops?owner_id=${ownerUser.owner_id}&page=1&limit=50`, {
@@ -711,7 +758,12 @@ export function Login({
           setIsLoginLoading(false);
           setLoginSuccess(`Staff login successful! Welcome, ${staffFullname}`);
           setPreloadStatus("Loading your shop & live queue...");
-          const staffPreloads = [authFetch(`${API_BASE}/users/me`, { method: "GET" })];
+          const staffPreloads = [
+            authFetch(`${API_BASE}/users/me`, { method: "GET" }),
+            (notificationPermPromise || Promise.resolve()).then(() =>
+              subscribeToPushNotifications({ requestPermission: false }).catch(() => {})
+            ),
+          ];
           if (staffUser.shop_id) {
             staffPreloads.push(authFetch(`${API_BASE}/shops/${staffUser.shop_id}`, { method: "GET" }));
           }
@@ -824,9 +876,17 @@ export function Login({
             [
               fetchCustomerShops({ forceRefresh: true }),
               fetchCustomerBookingsFromApi(),
+              (notificationPermPromise || Promise.resolve()).then(() =>
+                subscribeToPushNotifications({ requestPermission: false }).catch(() => {})
+              ),
             ],
             2500
           );
+          try {
+            sessionStorage.setItem("ql_intro_shown", "1");
+          } catch {
+            // Ignore storage errors
+          }
           window.location.href = "/";
           return;
         }
@@ -866,15 +926,40 @@ export function Login({
         }
 
         setLoginSuccess("Administrator login successful! Redirecting to dashboard...");
+        await runBoundedPreload(
+          [
+            (notificationPermPromise || Promise.resolve()).then(() =>
+              subscribeToPushNotifications({ requestPermission: false }).catch(() => {})
+            ),
+          ],
+          1500
+        );
         setTimeout(() => {
           window.location.href = "/admin";
         }, 600);
       } else {
         const rawError = formatApiError(data, "");
         const lower = String(rawError).toLowerCase();
-        let formattedMessage = "Unable to sign in. Please verify your email and password.";
+        const isOffline =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+        const isProxyOrNetworkError =
+          isOffline ||
+          response.status === 0 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          (response.status >= 500 && !rawError) ||
+          lower.includes("network") ||
+          lower.includes("failed to fetch") ||
+          lower.includes("connect");
 
-        if (
+        let formattedMessage = "Unable to sign in right now. Please try again.";
+
+        if (isProxyOrNetworkError) {
+          formattedMessage = isOffline
+            ? "No internet connection. Please check your network and try again."
+            : "Unable to connect to the server. Please check your internet connection and try again.";
+        } else if (
           lower.includes("err_user_not_found") ||
           lower.includes("user_not_found") ||
           lower.includes("not found")
@@ -893,8 +978,6 @@ export function Login({
           lower.includes("password")
         ) {
           formattedMessage = "Incorrect email or password. Please try again or use 'Forgot password?'.";
-        } else if (lower.includes("network") || lower.includes("failed to fetch") || lower.includes("connect")) {
-          formattedMessage = "Unable to connect to the server. Please check your internet connection.";
         } else if (rawError && !rawError.startsWith("ERR_")) {
           formattedMessage = rawError;
         }
@@ -902,7 +985,13 @@ export function Login({
         setLoginError(formattedMessage);
       }
     } catch {
-      setLoginError("Unable to connect to the server. Please check your internet connection and try again.");
+      const isOffline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+      setLoginError(
+        isOffline
+          ? "No internet connection. Please check your network and try again."
+          : "Unable to connect to the server. Please check your internet connection and try again."
+      );
     } finally {
       setIsLoginLoading(false);
     }

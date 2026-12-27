@@ -17,6 +17,9 @@ import {
   hasCustomerSession,
   clearCustomerSession,
 } from "./apiClient";
+import { unsubscribeFromPushNotifications } from "./pushNotifications";
+import { NotificationBell } from "./components/NotificationBell";
+import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
 import { loadCustomerAccountBookings } from "./customer/customerApi";
 import { CustomerShopsMap } from "./customer/components/CustomerShopsMap";
 import { LocationPermissionModal } from "./customer/components/LocationPermissionModal";
@@ -124,7 +127,7 @@ export function CustomerSearchPage() {
       try {
         const list = hasCoords
           ? (await fetchNearbyShops({ latitude: lat, longitude: lng, limit: 50 })) ||
-            (await fetchCustomerShops())
+          (await fetchCustomerShops())
           : await fetchCustomerShops();
         if (active && Array.isArray(list)) {
           setAllShops(list);
@@ -174,9 +177,9 @@ export function CustomerSearchPage() {
     const q = committedQuery.trim();
     const loc =
       selectedLocation === "Select Location" ||
-      selectedLocation === "All Locations" ||
-      selectedLocation === "Near Me" ||
-      selectedLocation.startsWith("Near ")
+        selectedLocation === "All Locations" ||
+        selectedLocation === "Near Me" ||
+        selectedLocation.startsWith("Near ")
         ? ""
         : selectedLocation.trim();
 
@@ -277,9 +280,9 @@ export function CustomerSearchPage() {
     const q = searchInput.trim().toLowerCase();
     const currentLoc =
       selectedLocation === "Select Location" ||
-      selectedLocation === "All Locations" ||
-      selectedLocation === "Near Me" ||
-      selectedLocation.startsWith("Near ")
+        selectedLocation === "All Locations" ||
+        selectedLocation === "Near Me" ||
+        selectedLocation.startsWith("Near ")
         ? ""
         : selectedLocation.trim();
     const useServerResults =
@@ -472,17 +475,17 @@ export function CustomerSearchPage() {
 
   const hasActiveFilters = Boolean(
     searchInput.trim() ||
-      committedQuery.trim() ||
-      (selectedLocation &&
-        selectedLocation !== "Select Location" &&
-        selectedLocation !== "All Locations") ||
-      activeCategory !== "all" ||
-      openOnly ||
-      userLocation
+    committedQuery.trim() ||
+    (selectedLocation &&
+      selectedLocation !== "Select Location" &&
+      selectedLocation !== "All Locations") ||
+    activeCategory !== "all" ||
+    openOnly ||
+    userLocation
   );
 
   return (
-    <div className="ql-customer-root">
+    <div className="ql-customer-root ql-sp-root">
       {/* Header */}
       <header className="ql-nav-header">
         <div className="ql-nav-container">
@@ -524,8 +527,10 @@ export function CustomerSearchPage() {
           </nav>
 
           <div className="ql-nav-actions">
+            <CustomerThemeToggle />
             {currentUser ? (
               <div className="ql-nav-user-cluster">
+                <NotificationBell />
                 {activeToken && (
                   <button
                     type="button"
@@ -554,8 +559,14 @@ export function CustomerSearchPage() {
                 <button
                   type="button"
                   className="ql-btn-login"
-                  onClick={() => {
+                  onClick={async () => {
+                    await unsubscribeFromPushNotifications();
                     clearCustomerSession();
+                    try {
+                      sessionStorage.setItem("ql_intro_shown", "1");
+                    } catch {
+                      // Ignore storage errors
+                    }
                     setCurrentUser(null);
                     navigate("/");
                   }}
@@ -599,47 +610,72 @@ export function CustomerSearchPage() {
         </div>
 
         {mobileMenuOpen && (
-          <div className="ql-mobile-menu">
-            <a
-              className="ql-mobile-link"
+          <div className="ql-mobile-menu ql-sp-mobile-menu">
+            <button
+              type="button"
+              className="ql-sp-mobile-item"
               onClick={() => {
                 setMobileMenuOpen(false);
                 navigate("/");
               }}
             >
-              Home
-            </a>
-            <a
-              className="ql-mobile-link"
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+              </svg>
+              <span>Home</span>
+            </button>
+            <button
+              type="button"
+              className="ql-sp-mobile-item active"
               onClick={() => setMobileMenuOpen(false)}
             >
-              Find Shop
-            </a>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Find Shops</span>
+            </button>
             {currentUser && (
-              <a
-                className="ql-mobile-link"
+              <button
+                type="button"
+                className="ql-sp-mobile-item"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   navigate("/profile");
                 }}
               >
-                👤 Customer Profile Details
-              </a>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <span>My Profile</span>
+              </button>
             )}
-            <div className="ql-mobile-actions">
+            <div className="ql-sp-mobile-footer">
               {currentUser ? (
                 <button
                   type="button"
-                  className="ql-btn-logout"
-                  style={{ width: "100%", padding: "10px", borderRadius: "8px" }}
-                  onClick={() => {
+                  className="ql-sp-mobile-logout"
+                  onClick={async () => {
+                    await unsubscribeFromPushNotifications();
                     clearCustomerSession();
+                    try {
+                      sessionStorage.setItem("ql_intro_shown", "1");
+                    } catch {
+                      // Ignore storage errors
+                    }
                     setCurrentUser(null);
                     setMobileMenuOpen(false);
                     navigate("/");
                   }}
                 >
-                  Logout ({customerName})
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <polyline points="16 17 21 12 16 7" />
+                    <line x1="21" y1="12" x2="9" y2="12" />
+                  </svg>
+                  <span>Logout</span>
                 </button>
               ) : (
                 <>

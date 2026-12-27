@@ -1,5 +1,11 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useOwner } from "../useOwner";
+import {
+  getNotificationPermission,
+  isPushSupported,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+} from "../../pushNotifications";
 
 export function OwnerProfilePage() {
   const { ownerProfile, updateOwnerProfile, changeOwnerPassword, handleLogout } = useOwner();
@@ -11,6 +17,93 @@ export function OwnerProfilePage() {
     address: ownerProfile.address || "",
     avatarImg: ownerProfile.avatarImg || "",
   });
+  const [pushStatus, setPushStatus] = useState(() => getNotificationPermission());
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [isEnablingPush, setIsEnablingPush] = useState(false);
+  const [pushNotice, setPushNotice] = useState("");
+  const [pushError, setPushError] = useState("");
+
+  useEffect(() => {
+    if (!isPushSupported()) return undefined;
+    let permObj = null;
+    let mounted = true;
+
+    const syncPushPermission = () => {
+      if (!mounted) return;
+      const next = getNotificationPermission();
+      setPushStatus((prev) => {
+        if (prev === "granted" && next !== "granted") {
+          setIsPushSubscribed(false);
+          unsubscribeFromPushNotifications().catch(() => {});
+        }
+        return next;
+      });
+      if (next === "granted" && navigator.serviceWorker?.getRegistration) {
+        navigator.serviceWorker
+          .getRegistration("/sw.js")
+          .then((reg) => reg?.pushManager?.getSubscription?.())
+          .then((sub) => {
+            if (mounted) setIsPushSubscribed(Boolean(sub));
+          })
+          .catch(() => {});
+      } else {
+        setIsPushSubscribed(false);
+      }
+    };
+
+    syncPushPermission();
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "notifications" })
+        .then((status) => {
+          if (!mounted) return;
+          permObj = status;
+          syncPushPermission();
+          status.onchange = syncPushPermission;
+        })
+        .catch(() => {});
+    }
+
+    window.addEventListener("focus", syncPushPermission);
+    document.addEventListener("visibilitychange", syncPushPermission);
+
+    return () => {
+      mounted = false;
+      if (permObj) permObj.onchange = null;
+      window.removeEventListener("focus", syncPushPermission);
+      document.removeEventListener("visibilitychange", syncPushPermission);
+    };
+  }, []);
+
+  const handleAllowNotifications = async () => {
+    setPushNotice("");
+    setPushError("");
+    if (getNotificationPermission() === "denied") {
+      setPushError(
+        "Notifications are blocked in your browser. Click the site settings icon in the address bar → Notifications → Allow."
+      );
+      return;
+    }
+    setIsEnablingPush(true);
+    try {
+      const result = await subscribeToPushNotifications({ requestPermission: true });
+      setPushStatus(getNotificationPermission());
+      if (result?.ok) {
+        setIsPushSubscribed(true);
+        setPushNotice("Browser push notifications enabled!");
+      } else {
+        setIsPushSubscribed(false);
+        setPushError(result?.message || "Could not enable notifications.");
+      }
+    } catch (err) {
+      setPushStatus(getNotificationPermission());
+      setIsPushSubscribed(false);
+      setPushError(err.message || "Could not enable notifications.");
+    } finally {
+      setIsEnablingPush(false);
+    }
+  };
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -294,6 +387,62 @@ export function OwnerProfilePage() {
                 </button>
               </div>
             </form>
+          </div>
+
+          <div className="adm-panel">
+            <div className="adm-panel-header">
+              <div>
+                <h3 className="adm-panel-title">Browser Push Notifications</h3>
+                <p className="adm-panel-subtitle">
+                  {!isPushSupported()
+                    ? "Your browser does not support Web Push notifications."
+                    : pushStatus === "granted" && isPushSubscribed
+                    ? "Push alerts are active for this device. You will receive instant queue and booking alerts."
+                    : pushStatus === "denied"
+                    ? "Blocked in browser settings. Click Allow Notifications for instructions."
+                    : "Allow notifications to receive instant booking and queue alerts even when the tab is closed."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="adm-btn adm-btn-primary"
+                disabled={!isPushSupported() || isEnablingPush || (pushStatus === "granted" && isPushSubscribed)}
+                onClick={handleAllowNotifications}
+                style={
+                  pushStatus === "granted" && isPushSubscribed
+                    ? { background: "#16a34a", borderColor: "#16a34a", color: "#ffffff", cursor: "default" }
+                    : undefined
+                }
+              >
+                {isEnablingPush
+                  ? "Enabling..."
+                  : pushStatus === "granted" && isPushSubscribed
+                  ? "✓ Allowed"
+                  : "Allow Notifications"}
+              </button>
+            </div>
+            {pushError && (
+              <div className="adm-modal-alert" style={{ marginTop: "12px" }}>
+                <span>⚠️</span>
+                <span>{pushError}</span>
+              </div>
+            )}
+            {pushNotice && (
+              <div
+                style={{
+                  marginTop: "12px",
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  background: "#f0fdf4",
+                  border: "1px solid #bbf7d0",
+                  color: "#15803d",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                }}
+              >
+                {pushNotice}
+              </div>
+            )}
           </div>
         </div>
       </div>

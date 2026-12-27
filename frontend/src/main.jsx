@@ -1,19 +1,26 @@
-import { Component } from 'react';
+import { Component, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import { BrowserRouter, Route, Routes } from "react-router";
 import { CustomerHome } from './CustomerHome.jsx';
-import { CustomerSearchPage } from './CustomerSearchPage.jsx';
-import { CustomerShopDetailsPage } from './CustomerShopDetailsPage.jsx';
-import { CustomerPortal } from './CustomerPortal.jsx';
-import { CustomerProfilePage } from './CustomerProfilePage.jsx';
-import { Login } from './Login.jsx';
-import { ForgotPassword } from './ForgotPassword.jsx';
-import { AdminDashboard } from './AdminDashboard.jsx';
-import { OwnerDashboard } from './OwnerDashboard.jsx';
-import { StaffDashboard } from './staff/StaffDashboard.jsx';
 import { warmupBackendServer } from './authApi';
 import { preloadCustomerShops } from './shopUtils';
+import { applyCustomerThemeToDom, getStoredCustomerTheme } from './customer/useCustomerTheme';
+import './customerDarkTheme.css';
+
+// Lazy-load secondary & role routes so initial JS bundle stays small and fast
+const CustomerSearchPage = lazy(() => import('./CustomerSearchPage.jsx').then((m) => ({ default: m.CustomerSearchPage })));
+const CustomerShopDetailsPage = lazy(() => import('./CustomerShopDetailsPage.jsx').then((m) => ({ default: m.CustomerShopDetailsPage })));
+const CustomerPortal = lazy(() => import('./CustomerPortal.jsx').then((m) => ({ default: m.CustomerPortal })));
+const CustomerProfilePage = lazy(() => import('./CustomerProfilePage.jsx').then((m) => ({ default: m.CustomerProfilePage })));
+const Login = lazy(() => import('./Login.jsx').then((m) => ({ default: m.Login })));
+const ForgotPassword = lazy(() => import('./ForgotPassword.jsx').then((m) => ({ default: m.ForgotPassword })));
+const AdminDashboard = lazy(() => import('./AdminDashboard.jsx').then((m) => ({ default: m.AdminDashboard })));
+const OwnerDashboard = lazy(() => import('./OwnerDashboard.jsx').then((m) => ({ default: m.OwnerDashboard })));
+const StaffDashboard = lazy(() => import('./staff/StaffDashboard.jsx').then((m) => ({ default: m.StaffDashboard })));
+
+// Apply saved Customer theme before first paint to prevent flash
+applyCustomerThemeToDom(getStoredCustomerTheme());
 
 // ⚡ Wake up Render backend & preload shops immediately on app launch before first page renders
 warmupBackendServer();
@@ -81,6 +88,7 @@ class RootErrorBoundary extends Component {
 createRoot(document.getElementById('root')).render(
     <RootErrorBoundary>
         <BrowserRouter>
+            <Suspense fallback={<div style={{ minHeight: "100vh", background: getStoredCustomerTheme() === "dark" ? "#0b1220" : "#f8fafc" }} />}>
             <Routes>
                 <Route path="/" element={<App />}></Route>
                 <Route path="/home" element={<CustomerHome />}></Route>
@@ -99,6 +107,7 @@ createRoot(document.getElementById('root')).render(
                 <Route path="/owner/*" element={<OwnerDashboard />}></Route>
                 <Route path="/staff/*" element={<StaffDashboard />}></Route>
             </Routes>
+            </Suspense>
         </BrowserRouter>
     </RootErrorBoundary>
 )

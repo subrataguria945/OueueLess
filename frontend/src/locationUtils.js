@@ -205,58 +205,65 @@ export async function detectApproximateLocation() {
 }
 
 export async function detectCurrentLocation() {
-  if (typeof navigator !== "undefined" && navigator.geolocation) {
-    try {
-      const pos = await getBrowserPosition({
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 30000,
-      });
-      const lat = Number(pos.coords.latitude.toFixed(6));
-      const lng = Number(pos.coords.longitude.toFixed(6));
-      const geo = await reverseGeocodeCoords(lat, lng);
-      return { lat, lng, isApproximate: false, ...geo };
-    } catch (highAccErr) {
-      if (highAccErr?.code === 1) {
-        if (typeof window !== "undefined" && window.isSecureContext === false) {
-          throw new Error(
-            "Location access requires HTTPS or localhost. Please open the site over HTTPS/localhost or select a location on the map.",
-            { cause: highAccErr }
-          );
-        }
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    throw new Error(
+      "Geolocation is not supported in this browser. Please pick your location on the map."
+    );
+  }
+
+  try {
+    const pos = await getBrowserPosition({
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 0,
+    });
+    const lat = Number(pos.coords.latitude.toFixed(6));
+    const lng = Number(pos.coords.longitude.toFixed(6));
+    const accuracy = Number.isFinite(pos.coords.accuracy)
+      ? Math.round(pos.coords.accuracy)
+      : null;
+    const geo = await reverseGeocodeCoords(lat, lng);
+    return { lat, lng, accuracy, isApproximate: false, ...geo };
+  } catch (highAccErr) {
+    if (highAccErr?.code === 1) {
+      if (typeof window !== "undefined" && window.isSecureContext === false) {
         throw new Error(
-          "Location permission was denied. Please allow location access in your browser site settings and try again.",
+          "Location access requires HTTPS or localhost. Please open the site over HTTPS/localhost or select a location on the map.",
           { cause: highAccErr }
         );
       }
+      throw new Error(
+        "Location permission was denied. Please allow location access in your browser site settings and try again.",
+        { cause: highAccErr }
+      );
+    }
 
-      try {
-        const pos = await getBrowserPosition({
-          enableHighAccuracy: false,
-          timeout: 15000,
-          maximumAge: 120000,
-        });
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const geo = await reverseGeocodeCoords(lat, lng);
-        return { lat, lng, isApproximate: false, ...geo };
-      } catch (lowAccErr) {
-        if (lowAccErr?.code === 1) {
-          throw new Error(
-            "Location permission was denied. Please allow location access in your browser settings.",
-            { cause: lowAccErr }
-          );
-        }
+    try {
+      const pos = await getBrowserPosition({
+        enableHighAccuracy: false,
+        timeout: 15000,
+        maximumAge: 15000,
+      });
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const accuracy = Number.isFinite(pos.coords.accuracy)
+        ? Math.round(pos.coords.accuracy)
+        : null;
+      const geo = await reverseGeocodeCoords(lat, lng);
+      return { lat, lng, accuracy, isApproximate: false, ...geo };
+    } catch (lowAccErr) {
+      if (lowAccErr?.code === 1) {
+        throw new Error(
+          "Location permission was denied. Please allow location access in your browser settings.",
+          { cause: lowAccErr }
+        );
       }
+      throw new Error(
+        "Could not get an accurate GPS location. Turn on device Location/GPS or pick your exact spot on the map.",
+        { cause: lowAccErr }
+      );
     }
   }
-
-  const approx = await detectApproximateLocation();
-  if (approx) return approx;
-
-  throw new Error(
-    "Unable to detect current location. Please check browser/OS location settings or pick a point on the map."
-  );
 }
 
 export function isValidLatLng(lat, lng) {

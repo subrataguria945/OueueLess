@@ -3,6 +3,8 @@ import { useNavigate, useLocation } from "react-router";
 import "../admin/admin.css";
 import "../owner/owner.css";
 import { API_BASE_URL, authFetch, clearTokens, formatApiError } from "../apiClient";
+import { unsubscribeFromPushNotifications } from "../pushNotifications";
+import { runThemeTransition } from "../themeTransition";
 import { checkIsStaff, decodeJwt, formatName } from "../authRole";
 import { ShopImage } from "../ShopAvatar";
 import { InfiniteScrollSentinel, InfiniteScrollFooter } from "../admin/components/InfiniteScrollTrigger";
@@ -148,15 +150,17 @@ export function StaffDashboard() {
   const [showWalkinModal, setShowWalkinModal] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const toggleTheme = () => {
-    setTheme((prev) => {
-      const next = prev === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem("ql_staff_theme", next);
-      } catch {
-        // Ignore storage error
-      }
-      return next;
+  const toggleTheme = (event) => {
+    runThemeTransition(event, () => {
+      setTheme((prev) => {
+        const next = prev === "dark" ? "light" : "dark";
+        try {
+          localStorage.setItem("ql_staff_theme", next);
+        } catch {
+          // Ignore storage error
+        }
+        return next;
+      });
     });
   };
 
@@ -598,6 +602,7 @@ const handleProfileUpdated = useCallback((patch) => {
 }, []);
 
 const handleLogout = async () => {
+  await unsubscribeFromPushNotifications();
   try {
     await authFetch(`${API_BASE_URL}/auth/logout`, { method: "POST" });
   } catch {

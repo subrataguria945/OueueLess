@@ -66,6 +66,27 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
       /* ── GLOBAL RESET & HIDE SCROLLBAR ─────────────────────────────────── */
+      ::view-transition-group(root) {
+        animation: none;
+      }
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none;
+        mix-blend-mode: normal;
+        transform: translateZ(0);
+      }
+      ::view-transition-old(root) {
+        z-index: 1;
+      }
+      ::view-transition-new(root) {
+        z-index: 9999;
+        will-change: clip-path;
+      }
+      html.ql-theme-switching *,
+      html.ql-theme-switching *::before,
+      html.ql-theme-switching *::after {
+        transition: none !important;
+      }
       html,
       body {
         margin: 0;
@@ -73,6 +94,16 @@
         width: 100%;
         min-height: 100%;
         overflow-x: clip;
+        scroll-behavior: smooth;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html,
+        body {
+          scroll-behavior: auto;
+        }
       }
       #root {
         margin: 0;
@@ -100,6 +131,20 @@
       *::-webkit-scrollbar-thumb {
         background: transparent !important;
         border: none !important;
+      }
+
+      /* Isolate paint & skip offscreen layout for lag-free scrolling */
+      .ql-shop-card,
+      .ql-sp-shop-card,
+      .ql-step-card,
+      .ql-about-feature-card {
+        contain: layout style;
+      }
+      .ql-about-section,
+      .ql-contact-section,
+      .ql-footer {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 480px;
       }
 
       /* ── PREVENT ACCIDENTAL TEXT CURSOR / BLINKING CARET ACROSS APP ── */

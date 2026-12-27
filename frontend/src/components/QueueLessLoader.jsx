@@ -12,30 +12,41 @@ export function QueueLessLoader({
 }) {
   const inner = (
     <>
-      <div className={`ql-modern-loader-orbit ${compact ? "compact" : ""}`}>
-        <div className="ql-modern-loader-ring" />
-        <div className="ql-modern-loader-core">Q</div>
+      <div className={`ql-loader-mark ${compact ? "compact" : ""}`} aria-hidden="true">
+        <span className="ql-loader-halo" />
+        <svg className="ql-loader-logo" viewBox="0 0 40 40" fill="none">
+          <circle cx="20" cy="20" r="18" fill="#1665D8" />
+          <circle cx="20" cy="20" r="8.5" fill="#FFFFFF" />
+          <path d="M26 26 L36 36" stroke="#1665D8" strokeWidth="6" strokeLinecap="round" />
+        </svg>
       </div>
-      {title && <h3 className="ql-modern-loader-title">{title}</h3>}
-      {subtitle && <p className="ql-modern-loader-sub">{subtitle}</p>}
-      <div className="ql-modern-loader-dots" aria-hidden="true">
-        <span />
-        <span />
-        <span />
+
+      <div className="ql-loader-copy">
+        {!compact && (
+          <div className="ql-loader-brand">
+            Queue<span>Less</span>
+          </div>
+        )}
+        {title && <h3 className="ql-loader-title">{title}</h3>}
+        {subtitle && <p className="ql-loader-sub">{subtitle}</p>}
+      </div>
+
+      <div className={`ql-loader-track ${compact ? "compact" : ""}`} aria-hidden="true">
+        <span className="ql-loader-bar" />
       </div>
     </>
   );
 
   if (fullScreen) {
     return (
-      <div className="ql-modern-loader-overlay" role="status" aria-live="polite">
-        <div className="ql-modern-loader-card">{inner}</div>
+      <div className="ql-loader-overlay" role="status" aria-live="polite">
+        <div className="ql-loader-card">{inner}</div>
       </div>
     );
   }
 
   return (
-    <div className="ql-modern-loader-inline" role="status" aria-live="polite">
+    <div className="ql-loader-inline" role="status" aria-live="polite">
       {inner}
     </div>
   );

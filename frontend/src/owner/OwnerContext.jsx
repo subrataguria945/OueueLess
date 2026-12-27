@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { authFetch, clearTokens, API_BASE_URL, safeCacheJson, isNetworkFailure, getAccessToken, formatApiError, resolveBackendUrl, isDemoSessionToken } from "../apiClient";
+import { unsubscribeFromPushNotifications } from "../pushNotifications";
 import { decodeJwt } from "../authRole";
 import {
   resolveShopImage,
@@ -22,6 +23,7 @@ import {
   normalizeOperatingHours,
 } from "../shopUtils";
 import { parseWktPoint } from "../locationUtils";
+import { runThemeTransition } from "../themeTransition";
 import { OwnerContext } from "./useOwner";
 
 function getStoredUser() {
@@ -112,11 +114,13 @@ export function OwnerProvider({ children }) {
     }, 4000);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === "light" ? "dark" : "light";
-      localStorage.setItem("ql_owner_theme", next);
-      return next;
+  const toggleTheme = useCallback((event) => {
+    runThemeTransition(event, () => {
+      setTheme((prev) => {
+        const next = prev === "light" ? "dark" : "light";
+        localStorage.setItem("ql_owner_theme", next);
+        return next;
+      });
     });
   }, []);
 
@@ -1148,10 +1152,11 @@ function extractApiErrorMessage(data, fallback) {
     [ownerProfile.email, showToast]
   );
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
     const token = getAccessToken();
+    await unsubscribeFromPushNotifications();
     if (token) {
-      fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
+      await fetch(resolveBackendUrl(`${API_BASE_URL}/auth/logout`), {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});

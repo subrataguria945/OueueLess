@@ -1,0 +1,298 @@
+.ql-bell-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ql-bell-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ql-bell-btn:hover,
+.ql-bell-btn.open {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1665d8;
+}
+
+.ql-bell-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #ffffff;
+  box-sizing: border-box;
+}
+
+.ql-bell-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 330px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+  z-index: 1100;
+  overflow: hidden;
+}
+
+.ql-bell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ql-bell-head strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ql-bell-mark-all {
+  border: none;
+  background: transparent;
+  color: #1665d8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.ql-bell-mark-all:hover {
+  text-decoration: underline;
+}
+
+.ql-bell-mark-all:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.ql-bell-push-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: #f0f7ff;
+  border-bottom: 1px solid #dbeafe;
+  font-size: 12px;
+  color: #1e3a8a;
+}
+
+.ql-bell-push-bar button {
+  border: none;
+  border-radius: 7px;
+  background: #1665d8;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ql-bell-list {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.ql-bell-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.ql-bell-item {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ql-bell-item:last-child {
+  border-bottom: none;
+}
+
+.ql-bell-item:hover {
+  background: #f8fafc;
+}
+
+.ql-bell-item.unread {
+  background: #f8fbff;
+}
+
+.ql-bell-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: transparent;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.ql-bell-item.unread .ql-bell-dot {
+  background: #1665d8;
+}
+
+.ql-bell-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ql-bell-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ql-bell-title-row strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.ql-bell-title-row small {
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ql-bell-body {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .ql-bell-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .ql-bell-panel {
+    position: fixed;
+    top: 66px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* ── HIDDEN SCROLLBAR, PAGINATION & SCROLL JUMP BUTTONS ─────────────────── */
+.ql-bell-list-wrap {
+  position: relative;
+}
+
+.ql-bell-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+}
+
+.ql-bell-list::-webkit-scrollbar {
+  display: none;
+}
+
+.ql-bell-load-more-wrap {
+  padding: 10px 14px;
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+  text-align: center;
+}
+
+.ql-bell-load-more {
+  width: 100%;
+  height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1665d8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ql-bell-load-more:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.ql-bell-load-more:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.ql-bell-scroll-btns {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 3;
+}
+
+.ql-bell-scroll-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.96);
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ql-bell-scroll-btn:hover {
+  background: #eff6ff;
+  border-color: #1665d8;
+  color: #1665d8;
+}

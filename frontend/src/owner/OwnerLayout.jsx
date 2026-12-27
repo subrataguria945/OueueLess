@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router";
 import { useOwner } from "./useOwner";
+import { NotificationBell } from "../components/NotificationBell";
 import "../admin/admin.css";
 import "./owner.css";
 
@@ -233,6 +234,7 @@ export function OwnerLayout({ children }) {
           </div>
 
           <div className="adm-topbar-right">
+            <NotificationBell />
             <button
               type="button"
               className="adm-icon-btn"

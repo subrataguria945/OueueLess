@@ -65,15 +65,20 @@ export function useCustomerLocation({ autoDetect = false, watchPosition = false 
         const locObj = {
           lat: detected.lat,
           lng: detected.lng,
+          accuracy: detected.accuracy ?? null,
           city: detected.city || "",
           state: detected.state || "",
           pincode: detected.pincode || "",
           label,
-          isApproximate: detected.isApproximate,
+          isApproximate: Boolean(detected.isApproximate),
         };
         setUserLocation(locObj);
         saveCachedLocation(locObj);
-        lastWatchedRef.current = { lat: detected.lat, lng: detected.lng };
+        lastWatchedRef.current = {
+          lat: detected.lat,
+          lng: detected.lng,
+          accuracy: detected.accuracy ?? null,
+        };
         setPermissionStatus("granted");
         setLocationModalOpen(false);
         setLocationError("");
@@ -238,13 +243,28 @@ export function useCustomerLocation({ autoDetect = false, watchPosition = false 
         if (cancelled) return;
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
+        const accuracy = Number.isFinite(pos.coords.accuracy)
+          ? Math.round(pos.coords.accuracy)
+          : null;
         const prev = lastWatchedRef.current;
+
+        // Ignore noisy cell-tower / Wi-Fi jumps when we already have a much better fix
+        if (
+          prev &&
+          prev.accuracy !== null &&
+          accuracy !== null &&
+          accuracy > 1500 &&
+          prev.accuracy < accuracy
+        ) {
+          return;
+        }
+
         const movedKm = prev ? calculateDistanceKm(prev.lat, prev.lng, lat, lng) : null;
 
         if (prev && movedKm !== null && movedKm < 0.2) {
           return;
         }
-        lastWatchedRef.current = { lat, lng };
+        lastWatchedRef.current = { lat, lng, accuracy };
 
         const geo = await reverseGeocodeCoords(lat, lng).catch(() => ({}));
         if (cancelled) return;
@@ -257,6 +277,7 @@ export function useCustomerLocation({ autoDetect = false, watchPosition = false 
         const nextLoc = {
           lat,
           lng,
+          accuracy,
           city: geo.city || "",
           state: geo.state || "",
           pincode: geo.pincode || "",
@@ -269,7 +290,7 @@ export function useCustomerLocation({ autoDetect = false, watchPosition = false 
       () => {
         // Ignore watch errors silently when GPS permission is unavailable
       },
-      { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
     );
 
     return () => {

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { CustomerHome } from "./CustomerHome";
+import { QueueLessSplash } from "./components/QueueLessSplash";
 import { checkIsAdmin, checkIsOwner, checkIsStaff } from "./authRole";
 
 function getNonCustomerRedirectTarget() {
@@ -40,6 +41,11 @@ export default function App() {
     return null;
   }
 
-  return <CustomerHome />;
+  return (
+    <>
+      <QueueLessSplash />
+      <CustomerHome />
+    </>
+  );
 }
 

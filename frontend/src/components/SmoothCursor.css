@@ -1,0 +1,89 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   QUEUELESS MODERN ARROW CURSOR (Pure GPU, Zero-Lag, Desktop Only)
+   Crisp sculpted pointer — dark slate in Light Mode, glowing white/blue in Dark.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.ql-cursor-arrow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  margin-left: -3px;
+  margin-top: -2px;
+  pointer-events: none;
+  z-index: 2147483647;
+  opacity: 0;
+  will-change: transform, opacity;
+  transform: translate3d(-100px, -100px, 0);
+  transition: opacity 0.14s ease;
+}
+
+.ql-cursor-arrow svg {
+  display: block;
+  transform-origin: 3px 2px;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ql-cursor-arrow-path {
+  fill: #0f172a;
+  stroke: #ffffff;
+  transition: fill 0.16s ease, stroke 0.16s ease;
+}
+
+.ql-cursor-arrow.is-visible {
+  opacity: 1;
+}
+
+.ql-cursor-arrow.is-hover svg {
+  transform: scale(1.12);
+}
+
+.ql-cursor-arrow.is-hover .ql-cursor-arrow-path {
+  fill: #1665d8;
+  stroke: #ffffff;
+}
+
+.ql-cursor-arrow.is-down svg {
+  transform: scale(0.92);
+}
+
+.ql-cursor-arrow.is-text {
+  opacity: 0 !important;
+}
+
+/* ── Dark Mode Pointer ──────────────────────────────────────────────────── */
+html[data-customer-theme="dark"] .ql-cursor-arrow-path {
+  fill: #f8fafc;
+  stroke: #0b1220;
+}
+
+html[data-customer-theme="dark"] .ql-cursor-arrow.is-hover .ql-cursor-arrow-path {
+  fill: #3b82f6;
+  stroke: #f8fafc;
+}
+
+/* Hide native cursor on desktop when custom cursor is active (except text inputs) */
+html.ql-has-smooth-cursor,
+html.ql-has-smooth-cursor body,
+html.ql-has-smooth-cursor button,
+html.ql-has-smooth-cursor a,
+html.ql-has-smooth-cursor select,
+html.ql-has-smooth-cursor [role="button"],
+html.ql-has-smooth-cursor [onclick] {
+  cursor: none !important;
+}
+
+html.ql-has-smooth-cursor input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]),
+html.ql-has-smooth-cursor textarea,
+html.ql-has-smooth-cursor [contenteditable="true"] {
+  cursor: text !important;
+}
+
+/* Never show custom cursor on touch/mobile devices */
+@media (hover: none),
+(pointer: coarse) {
+  .ql-cursor-arrow {
+    display: none !important;
+  }
+}

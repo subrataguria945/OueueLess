@@ -2306,13 +2306,30 @@
 /* Tab Navigation */
 .ql-profile-nav-tabs {
   display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
-  padding: 0 20px;
+  padding: 0 12px;
   overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  cursor: grab;
+}
+
+.ql-profile-nav-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ql-profile-nav-tabs:active {
+  cursor: grabbing;
 }
 
 .ql-profile-tab-button {
+  flex: 0 0 auto;
   padding: 14px 18px;
   font-size: 13.5px;
   font-weight: 600;
@@ -3792,4 +3809,145 @@ button.ql-profile-stat-card:hover {
   100% {
     transform: translateX(240%);
   }
+}
+
+/* ── FRONT PAGE RESPONSIVE POLISH (MATCHES SEARCH & BOOKING PAGES) ─────── */
+.ql-customer-root {
+  overflow-x: clip;
+}
+
+@media (max-width: 640px) {
+  .ql-nav-container {
+    min-height: 60px;
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .ql-logo-svg {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+  .ql-brand-title {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+  .ql-nav-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ql-nav-user-cluster {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .ql-customer-pill {
+    flex: 0 0 34px;
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-radius: 50% !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden;
+  }
+  .ql-customer-pill-name,
+  .ql-customer-pill-caret {
+    display: none !important;
+  }
+  .ql-customer-pill-avatar {
+    flex: 0 0 34px;
+    width: 34px !important;
+    height: 34px !important;
+    margin: 0 !important;
+    border-radius: 50% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 13px !important;
+    line-height: 1 !important;
+  }
+  .ql-nav-actions .ql-btn-login,
+  .ql-nav-actions .ql-btn-signup {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .ql-hero-section {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .ql-hero-title {
+    font-size: clamp(26px, 7.2vw, 34px);
+    line-height: 1.2;
+  }
+  .ql-hero-subtitle {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .ql-search-box,
+  .ql-search-card {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+}
+
+/* ── COMPACT DIGITAL QUEUE TOKEN PASS MODAL ─────────────────────────────── */
+.ql-modal-dialog:has(.ql-qr-pass-container) {
+  max-width: 390px;
+  width: calc(100% - 24px);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-modal-header {
+  padding: 13px 18px;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-modal-title {
+  font-size: 16px;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-modal-body {
+  padding: 14px 18px 12px;
+  overflow-y: auto;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-qr-pass-container {
+  gap: 0;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-qr-token-number {
+  font-size: 32px;
+  line-height: 1.1;
+  margin: 0 0 2px;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-qr-shop-name {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-qr-box {
+  width: 158px !important;
+  height: 158px !important;
+  padding: 8px !important;
+  border-radius: 12px;
+  margin: 0 auto 12px !important;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-qr-box svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.ql-modal-dialog:has(.ql-qr-pass-container) .ql-modal-footer {
+  padding: 11px 18px;
 }

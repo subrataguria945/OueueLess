@@ -27,6 +27,8 @@ import {
 } from "./customer/customerApi";
 import { TokenQrCode } from "./customer/components/TokenQrCode";
 import { QueueLessLoader } from "./components/QueueLessLoader";
+import { NotificationBell } from "./components/NotificationBell";
+import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
 import { useCustomerLocation } from "./customer/useCustomerLocation";
 import { getShopDistanceKm, formatDistanceLabel, isValidLatLng } from "./locationUtils";
 import {
@@ -45,6 +47,16 @@ function formatServicePrice(price) {
   if (!Number.isFinite(num)) return String(price);
   if (num === 0) return "Free";
   return `₹${num.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+function formatTime12h(hhmm) {
+  const m = String(hhmm || "").trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return String(hhmm || "");
+  let h = Number(m[1]);
+  const min = m[2];
+  const suffix = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${min} ${suffix}`;
 }
 
 function getLocalIsoDate(dateObj = new Date()) {
@@ -147,11 +159,24 @@ export function CustomerShopDetailsPage() {
   const [selectedTimeSlot, setSelectedTimeSlot] = useState("");
   const [apiSlots, setApiSlots] = useState(null);
   const [isSlotsLoading, setIsSlotsLoading] = useState(false);
+  const [isServicesLoading, setIsServicesLoading] = useState(true);
   const [slotsApiError, setSlotsApiError] = useState("");
   const [slotViewFilter, setSlotViewFilter] = useState("all");
   const [serviceQuery, setServiceQuery] = useState("");
   const [serviceSort, setServiceSort] = useState("default");
-  const [servicesExpanded, setServicesExpanded] = useState(false);
+  const [serviceViewMode, setServiceViewMode] = useState(null); // null = auto ('list' if > 6 services, else 'grid')
+  const [serviceVisibleLimit, setServiceVisibleLimit] = useState(6);
+  const [bookingStep, setBookingStep] = useState(1); // 1 = Service, 2 = Staff, 3 = Mode & Time, 4 = Preview
+  const bookingStepperRef = useRef(null);
+  const serviceScrollRef = useRef(null);
+  const serviceDragRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+  const [isDraggingServices, setIsDraggingServices] = useState(false);
+  const staffScrollRef = useRef(null);
+  const staffDragRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+  const [isDraggingStaff, setIsDraggingStaff] = useState(false);
+  const [staffViewMode, setStaffViewMode] = useState("grid"); // 'grid' | 'list'
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const [staffQuery, setStaffQuery] = useState("");
   const [isBookingSubmitting, setIsBookingSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState("");
@@ -209,14 +234,29 @@ export function CustomerShopDetailsPage() {
         return details;
       });
 
-      const servicesPromise = hasCustomerSession()
-        ? fetchShopServicesFromApi(shopId).then((srvPayload) => {
-            if (active && srvPayload?.ok && Array.isArray(srvPayload.services) && srvPayload.services.length > 0) {
+      // Fetch live services directly from public GET /shops/{shop_id}/services
+      // (no auth gate, no local cache, automatic silent retry on transient failure)
+      const loadServicesWithSilentRetry = async (attempts = 3) => {
+        if (active) setIsServicesLoading(true);
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          if (!active) return null;
+          const srvPayload = await fetchShopServicesFromApi(shopId);
+          if (srvPayload?.ok && Array.isArray(srvPayload.services)) {
+            if (active) {
               setApiServices(srvPayload.services);
+              setIsServicesLoading(false);
             }
             return srvPayload;
-          })
-        : Promise.resolve(null);
+          }
+          if (attempt < attempts - 1) {
+            await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+          }
+        }
+        if (active) setIsServicesLoading(false);
+        return null;
+      };
+
+      const servicesPromise = loadServicesWithSilentRetry(3);
 
       // Fire secondary requests in parallel without blocking initial render
       if (!shop) {
@@ -416,6 +456,7 @@ export function CustomerShopDetailsPage() {
     longitude: shopLng,
     address: fullAddress,
     name: displayName,
+    origin: userLocation,
   });
 
   const liveQueue = detailData?.queue || null;
@@ -476,7 +517,7 @@ export function CustomerShopDetailsPage() {
     }
 
     const list = Array.from(map.values());
-    if (list.length === 0) {
+    if (list.length === 0 && !isServicesLoading) {
       list.push({
         id: shopDefaultServiceId,
         name: "General Service",
@@ -486,7 +527,7 @@ export function CustomerShopDetailsPage() {
       });
     }
     return list;
-  }, [apiServices, detailServices, shopRawServices, shopServices, shopDefaultServiceId]);
+  }, [apiServices, detailServices, shopRawServices, shopServices, shopDefaultServiceId, isServicesLoading]);
 
   const normalizedCounters = useMemo(() => {
     if (countersListData.length > 0) return countersListData;
@@ -1028,17 +1069,25 @@ export function CustomerShopDetailsPage() {
 
   const handleCancelBookedToken = async () => {
     if (!bookedToken) return;
+    const tokenId = bookedToken.id ?? bookedToken.token_id ?? bookedToken.rawToken?.token_id ?? bookedToken.rawToken?.id;
     setIsCancelling(true);
     try {
-      await cancelCustomerTokenInApi(bookedToken);
+      const result = await cancelCustomerTokenInApi(tokenId);
+      if (result && result.supported === false) {
+        throw new Error("Could not cancel this token. Invalid token ID.");
+      }
       const existing = loadCustomerAccountBookings();
       const nextHistory = (existing.history || []).map((t) =>
-        t.id === bookedToken.id ? { ...t, status: "Cancelled" } : t
+        String(t.id) === String(tokenId) ? { ...t, status: "Cancelled" } : t
       );
       saveCustomerAccountBookings({ activeToken: null, history: nextHistory });
       localStorage.removeItem("activeToken");
       localStorage.setItem("customer_token_history", JSON.stringify(nextHistory));
+      setCustomerTokensList((prev) =>
+        prev.map((t) => (String(t.id) === String(tokenId) ? { ...t, status: "Cancelled" } : t))
+      );
       setBookedToken(null);
+      setBookingStep(1);
       showToast("Your token has been cancelled.", "info");
     } catch (err) {
       showToast(err.message || "Could not cancel token right now.", "error");
@@ -1047,15 +1096,37 @@ export function CustomerShopDetailsPage() {
     }
   };
 
-  const handleShareShop = async () => {
-    const shareUrl = window.location.href;
+  const shareUrl = typeof window !== "undefined" ? window.location.href : "";
+  const shareText = `Book your queue token at ${displayName}${fullAddress ? ` (${fullAddress})` : ""} on QueueLess: ${shareUrl}`;
+
+  const handleShareShop = () => {
+    setIsShareOpen(true);
+  };
+
+  const handleCopyShareLink = async () => {
     try {
       if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareUrl);
         showToast("Shop link copied to clipboard!", "success");
+        setIsShareOpen(false);
+        return;
       }
     } catch {
-      showToast("Copy link from your browser address bar.", "info");
+      // Fallback below
+    }
+    showToast("Copy link from your browser address bar.", "info");
+  };
+
+  const handleNativeShare = async () => {
+    try {
+      await navigator.share({
+        title: displayName,
+        text: `Book your queue token at ${displayName} on QueueLess`,
+        url: shareUrl,
+      });
+      setIsShareOpen(false);
+    } catch {
+      // User cancelled share sheet
     }
   };
 
@@ -1084,21 +1155,46 @@ export function CustomerShopDetailsPage() {
           </div>
 
           <div className="ql-sd-nav-actions">
-            <button type="button" className="ql-sp-pill-btn" onClick={handleBack}>
-              ← Back
+            <CustomerThemeToggle />
+            {currentUser && <NotificationBell />}
+            <button type="button" className="ql-sp-pill-btn ql-sd-nav-back" onClick={handleBack} aria-label="Back">
+              ← <span className="ql-sd-hide-xs">Back</span>
             </button>
-            <button type="button" className="ql-sp-pill-btn" onClick={() => navigate("/search")}>
-              🔍 Find Shops
+            <button type="button" className="ql-sp-pill-btn ql-sd-nav-search" onClick={() => navigate("/search")} aria-label="Find Shops">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span className="ql-sd-hide-xs">Find Shops</span>
             </button>
-            {currentUser ? (
-              <button
-                type="button"
-                className="ql-sp-pill-btn primary"
-                onClick={() => navigate("/profile")}
-              >
-                My Profile
-              </button>
-            ) : (
+            {currentUser ? (() => {
+              const userAvatarSrc =
+                currentUser?.profile_image ||
+                currentUser?.avatar ||
+                currentUser?.avatarImg ||
+                (typeof window !== "undefined" ? localStorage.getItem("customerAvatar") : "") ||
+                "";
+              return (
+                <button
+                  type="button"
+                  className={`ql-sp-pill-btn primary ql-sd-nav-profile ${userAvatarSrc ? "has-avatar" : ""}`}
+                  onClick={() => navigate("/profile")}
+                  aria-label="My Profile"
+                >
+                  <span className="ql-sd-nav-avatar-only" aria-hidden="true">
+                    {userAvatarSrc ? (
+                      <img src={userAvatarSrc} alt="" />
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    )}
+                  </span>
+                  <span className="ql-sd-hide-xs">My Profile</span>
+                </button>
+              );
+            })() : (
               <button
                 type="button"
                 className="ql-sp-pill-btn primary"
@@ -1162,6 +1258,22 @@ export function CustomerShopDetailsPage() {
 
                   <div className="ql-sd-tags-row">
                     <span className="ql-sd-tag">{categoryLabel}</span>
+                    {(() => {
+                      const todaySched = getOperatingHoursForDate(
+                        raw.operating_hours || shop?.operatingHours,
+                        getLocalIsoDate(),
+                        openTimeRaw,
+                        closeTimeRaw
+                      );
+                      if (!todaySched) return null;
+                      return (
+                        <span className="ql-sd-tag">
+                          {todaySched.isClosed
+                            ? "Closed today"
+                            : `🕒 ${formatTime12h(todaySched.open)} – ${formatTime12h(todaySched.close)}`}
+                        </span>
+                      );
+                    })()}
                     <span className="ql-sd-tag blue">
                       👥 {staffDirectory.length > 0 ? `${staffDirectory.length} Staff` : `${normalizedCounters.length} Counter${normalizedCounters.length === 1 ? "" : "s"}`}
                     </span>
@@ -1175,29 +1287,53 @@ export function CustomerShopDetailsPage() {
               </div>
 
               <div className="ql-sd-hero-actions">
+                {(phone || email || fullAddress) && (
+                  <button
+                    type="button"
+                    className="ql-sd-action-btn"
+                    onClick={() => setIsHelpOpen(true)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                    <span>Help</span>
+                  </button>
+                )}
                 {directionsUrl && (
                   <a
                     href={directionsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="ql-sd-action-btn"
+                    title={fullAddress ? `Get directions to ${fullAddress}` : "Get directions on Google Maps"}
                   >
-                    🧭 Directions
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polygon points="3 11 22 2 13 21 11 13 3 11" />
+                    </svg>
+                    <span>Directions</span>
                   </a>
                 )}
                 <button type="button" className="ql-sd-action-btn" onClick={handleShareShop}>
-                  🔗 Share
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                  <span>Share</span>
                 </button>
               </div>
             </section>
 
-            {/* 2-Column Content Grid */}
-            <div className="ql-sd-content-grid">
-              {/* Left Column: Live Queue, Services & Prices, Staff, Counters, Map */}
-              <div className="ql-sd-left-col">
+            {/* Single-Column Content Layout */}
+            <div className="ql-sd-content-grid single-col">
+              <div className="ql-sd-left-col" ref={bookingCardRef} id="book">
                 {/* 1. Live Queue Status */}
                 <section className="ql-sd-card">
-                  <div className="ql-sd-card-head">
+                  <div className="ql-sd-card-head ql-sd-live-head">
                     <h2>Live Queue Right Now</h2>
                     <span className="ql-sd-live-pill">● Live</span>
                   </div>
@@ -1224,71 +1360,226 @@ export function CustomerShopDetailsPage() {
                   </div>
                 </section>
 
-                {/* 2. Services & Pricing Selection (Scalable for Many Services) */}
-                <section className="ql-sd-card">
+                {/* Simple Step-by-Step Booking (or Confirmed Token Pass) */}
+                {bookedToken ? (
+                  <div className="ql-sd-booking-card">
+                    <div className="ql-sd-booked-box">
+                      <div className="ql-sd-booked-pill">✓ Your Token Is Confirmed</div>
+                      <h3>Token {bookedToken.tokenNumber}</h3>
+                      <p>
+                        Show this QR pass at <strong>{displayName}</strong> when your turn comes.
+                      </p>
+
+                      <div className="ql-sd-qr-wrap">
+                        <TokenQrCode token={bookedToken} size={165} />
+                      </div>
+
+                      <div className="ql-sd-booked-meta">
+                        <div>
+                          <span>Service</span>
+                          <strong>{bookedToken.service}</strong>
+                        </div>
+                        <div>
+                          <span>Counter</span>
+                          <strong>{bookedToken.counter || selectedCounter}</strong>
+                        </div>
+                        <div>
+                          <span>People Ahead</span>
+                          <strong>{bookedToken.peopleAhead ?? peopleInQueue}</strong>
+                        </div>
+                      </div>
+
+                      {bookedToken.timeSlot && (
+                        <div className="ql-sd-booked-extra">
+                          Booking Time:{" "}
+                          <strong>
+                            {bookedToken.date ? `${bookedToken.date} • ` : ""}
+                            {bookedToken.timeSlot}
+                          </strong>
+                        </div>
+                      )}
+                      {bookedToken.staffName && (
+                        <div className="ql-sd-booked-extra">
+                          Preferred Staff: <strong>{bookedToken.staffName}</strong>
+                        </div>
+                      )}
+                      {bookedToken.servicePrice !== null && bookedToken.servicePrice !== undefined && (
+                        <div className="ql-sd-booked-extra">
+                          Service Fee: <strong>{formatServicePrice(bookedToken.servicePrice)}</strong>
+                        </div>
+                      )}
+
+                      <div className="ql-sd-booked-actions" style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="ql-sd-step-next-btn"
+                          style={{ width: "100%" }}
+                          onClick={() => {
+                            setBookedToken(null);
+                            setSelectedTimeSlot("");
+                            setBookingError("");
+                            setBookingStep(1);
+                            if (bookingCardRef.current) {
+                              bookingCardRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                            }
+                          }}
+                        >
+                          + Book Another Token
+                        </button>
+                        <button
+                          type="button"
+                          className="ql-sd-step-back-btn"
+                          style={{ width: "100%" }}
+                          onClick={() => navigate("/profile?tab=tokens")}
+                        >
+                          View My Bookings →
+                        </button>
+                        <button
+                          type="button"
+                          className="ql-sd-cancel-btn"
+                          onClick={handleCancelBookedToken}
+                          disabled={isCancelling}
+                        >
+                          {isCancelling ? "Cancelling..." : "Cancel Token"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                <div className="ql-sd-simple-book" ref={bookingStepperRef}>
+                  <div className="ql-sd-simple-tabs" role="tablist" aria-label="Booking steps">
+                    {[
+                      { step: 1, title: "Service" },
+                      { step: 2, title: "Staff" },
+                      { step: 3, title: "Time" },
+                      { step: 4, title: "Preview" },
+                    ].map((item) => {
+                      const isActive = bookingStep === item.step;
+                      const isDone = bookingStep > item.step;
+                      return (
+                        <button
+                          key={item.step}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          className={`ql-sd-simple-tab ${isActive ? "active" : ""} ${isDone ? "done" : ""}`}
+                          onClick={() => setBookingStep(item.step)}
+                        >
+                          <span className="ql-sd-simple-tab-num">{isDone ? "✓" : item.step}</span>
+                          <span>{item.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                {/* 2. Services & Pricing Selection */}
+                {bookingStep === 1 && (
+                <section className="ql-sd-step-card">
                   <div className="ql-sd-card-head">
                     <div>
-                      <h2>1. Choose Service &amp; Check Price</h2>
+                      <h2>Choose a Service</h2>
                       <p className="ql-sd-card-sub">
-                        Search or scroll through all available services, check each fee, and pick one.
+                        {servicesOptions.length <= 3
+                          ? "Pick the service you need to continue."
+                          : "Search, sort, and pick the service you need."}
                       </p>
                     </div>
-                    <span className="ql-sd-count-pill">
-                      {servicesOptions.length} {servicesOptions.length === 1 ? "Service" : "Services"}
+                    <span className="ql-sd-svc-count">
+                      {servicesOptions.length} {servicesOptions.length === 1 ? "service" : "services"}
                     </span>
                   </div>
 
-                  {/* Search + Sort Bar for Shops with Many Services */}
-                  <div className="ql-sd-catalog-controls">
-                    <div className="ql-sd-catalog-search">
-                      <span aria-hidden="true">🔍</span>
-                      <input
-                        type="text"
-                        placeholder={`Search among ${servicesOptions.length} service${servicesOptions.length === 1 ? "" : "s"} by name or price...`}
-                        value={serviceQuery}
-                        onChange={(e) => setServiceQuery(e.target.value)}
-                      />
-                      {serviceQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setServiceQuery("")}
-                          aria-label="Clear service search"
+                  {/* Show Search + Sort + View Toggle only when there are more than 3 services */}
+                  {(servicesOptions.length > 3 || serviceQuery.trim().length > 0) && (
+                    <div className="ql-sd-catalog-controls">
+                      <div className="ql-sd-catalog-search">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input
+                          type="text"
+                          placeholder={`Search ${servicesOptions.length} services...`}
+                          value={serviceQuery}
+                          onChange={(e) => setServiceQuery(e.target.value)}
+                        />
+                        {serviceQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setServiceQuery("")}
+                            aria-label="Clear service search"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="ql-sd-catalog-toolbar-right">
+                        <select
+                          className="ql-sd-sort-select"
+                          aria-label="Sort services"
+                          value={serviceSort}
+                          onChange={(e) => setServiceSort(e.target.value)}
                         >
-                          ✕
-                        </button>
-                      )}
+                          <option value="default">Sort: Default</option>
+                          <option value="price-asc">Price: Low to High</option>
+                          <option value="price-desc">Price: High to Low</option>
+                          <option value="fastest">Fastest First</option>
+                        </select>
+
+                        {(() => {
+                          const effectiveView = serviceViewMode || "grid";
+                          return (
+                            <div className="ql-sd-view-toggle" role="group" aria-label="Service layout">
+                              <button
+                                type="button"
+                                className={`ql-sd-view-btn ${effectiveView === "list" ? "active" : ""}`}
+                                onClick={() => {
+                                  setServiceViewMode("list");
+                                  setServiceVisibleLimit((prev) => Math.max(prev, 8));
+                                }}
+                                title="List view"
+                                aria-label="List view"
+                                aria-pressed={effectiveView === "list"}
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                                  <line x1="8" y1="6" x2="21" y2="6" />
+                                  <line x1="8" y1="12" x2="21" y2="12" />
+                                  <line x1="8" y1="18" x2="21" y2="18" />
+                                  <circle cx="4" cy="6" r="1" fill="currentColor" />
+                                  <circle cx="4" cy="12" r="1" fill="currentColor" />
+                                  <circle cx="4" cy="18" r="1" fill="currentColor" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                className={`ql-sd-view-btn ${effectiveView === "grid" ? "active" : ""}`}
+                                onClick={() => setServiceViewMode("grid")}
+                                title="Grid view"
+                                aria-label="Grid view"
+                                aria-pressed={effectiveView === "grid"}
+                              >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                                </svg>
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </div>
                     </div>
+                  )}
 
-                    <div className="ql-sd-sort-pills">
-                      {[
-                        { id: "default", label: "All" },
-                        { id: "price-asc", label: "Low Price" },
-                        { id: "price-desc", label: "High Price" },
-                        { id: "fastest", label: "Fastest" },
-                      ].map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className={`ql-sd-sort-pill ${serviceSort === opt.id ? "active" : ""}`}
-                          onClick={() => setServiceSort(opt.id)}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                  {/* Active selection is shown cleanly in the wizard footer below */}
+
+                  {isServicesLoading && servicesOptions.length === 0 ? (
+                    <div className="ql-sd-catalog-empty">
+                      <p>Loading services...</p>
                     </div>
-                  </div>
-
-                  {/* Active Selection Ribbon */}
-                  <div className="ql-sd-selected-ribbon">
-                    <span>
-                      Selected Service: <strong>{selectedServiceObj?.name || selectedService}</strong>
-                    </span>
-                    <span className="ql-sd-ribbon-price">
-                      {formatServicePrice(selectedServiceObj?.price)}
-                    </span>
-                  </div>
-
-                  {filteredServicesOptions.length === 0 ? (
+                  ) : filteredServicesOptions.length === 0 ? (
                     <div className="ql-sd-catalog-empty">
                       <p>No services matched &ldquo;{serviceQuery}&rdquo;.</p>
                       <button
@@ -1303,66 +1594,213 @@ export function CustomerShopDetailsPage() {
                       </button>
                     </div>
                   ) : (
-                    <>
-                      <div
-                        className={`ql-sd-service-catalog ${
-                          servicesExpanded ? "expanded" : ""
-                        }`}
-                      >
-                        <div className="ql-sd-service-cards-grid">
-                          {filteredServicesOptions.map((srv, idx) => {
-                            const isSelected = selectedService === srv.name;
-                            const priceText = formatServicePrice(srv.price);
-                            return (
-                              <button
-                                key={`${srv.id ?? idx}-${srv.name}`}
-                                type="button"
-                                className={`ql-sd-choice-card ${isSelected ? "selected" : ""}`}
-                                onClick={() => handleSelectServiceCard(srv)}
-                              >
-                                <div className="ql-sd-choice-top">
-                                  <span className="ql-sd-choice-title">
-                                    <span className="ql-sd-radio-dot">{isSelected ? "✓" : ""}</span>
-                                    <span>{srv.name}</span>
-                                  </span>
-                                  <span className="ql-sd-price-badge">{priceText}</span>
-                                </div>
-                                {srv.description && (
-                                  <div className="ql-sd-choice-desc">{srv.description}</div>
-                                )}
-                                <div className="ql-sd-choice-meta">
-                                  {srv.estimatedTimeMin ? (
-                                    <span>⏱️ ~{srv.estimatedTimeMin} mins</span>
-                                  ) : (
-                                    <span>✓ Quick counter check-in</span>
-                                  )}
-                                  <span className="ql-sd-select-state">
-                                    {isSelected ? "Selected" : "Select"}
-                                  </span>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                    (() => {
+                      const effectiveView = serviceViewMode || "grid";
+                      const isCarousel = effectiveView !== "list";
+                      const basePageSize = 8;
+                      const effectiveLimit =
+                        isCarousel || serviceQuery.trim()
+                          ? filteredServicesOptions.length
+                          : Math.max(basePageSize, serviceVisibleLimit);
+                      const visibleServices = filteredServicesOptions.slice(0, effectiveLimit);
+                      const remainingCount = filteredServicesOptions.length - visibleServices.length;
+                      const canCollapse =
+                        !isCarousel && !serviceQuery.trim() && visibleServices.length > basePageSize;
 
-                      {filteredServicesOptions.length > 6 && (
-                        <div className="ql-sd-catalog-footer">
-                          <span>
-                            Showing {filteredServicesOptions.length} of {servicesOptions.length} services
-                          </span>
-                          <button
-                            type="button"
-                            className="ql-sd-expand-btn"
-                            onClick={() => setServicesExpanded((prev) => !prev)}
+                      const scrollServices = (dir) => {
+                        const el = serviceScrollRef.current;
+                        if (!el) return;
+                        el.scrollBy({ left: dir * Math.max(290, el.clientWidth * 0.72), behavior: "smooth" });
+                      };
+
+                      const handleServiceMouseDown = (e) => {
+                        const el = serviceScrollRef.current;
+                        if (!el || e.button !== 0) return;
+                        serviceDragRef.current = {
+                          active: true,
+                          startX: e.pageX - el.offsetLeft,
+                          startScrollLeft: el.scrollLeft,
+                          moved: false,
+                        };
+                        setIsDraggingServices(true);
+                      };
+
+                      const handleServiceMouseMove = (e) => {
+                        const el = serviceScrollRef.current;
+                        const st = serviceDragRef.current;
+                        if (!el || !st.active) return;
+                        const x = e.pageX - el.offsetLeft;
+                        const walk = x - st.startX;
+                        if (Math.abs(walk) > 6) st.moved = true;
+                        if (st.moved) {
+                          e.preventDefault();
+                          el.scrollLeft = st.startScrollLeft - walk;
+                        }
+                      };
+
+                      const handleServiceMouseUp = () => {
+                        serviceDragRef.current.active = false;
+                        setIsDraggingServices(false);
+                      };
+
+                      return (
+                        <>
+                          <div
+                            className={`ql-sd-service-catalog ${
+                              isCarousel ? "is-carousel" : "is-list"
+                            }`}
                           >
-                            {servicesExpanded
-                              ? "Compact View ▲"
-                              : `Expand Full List (${filteredServicesOptions.length}) ▼`}
-                          </button>
-                        </div>
-                      )}
-                    </>
+                            {isCarousel ? (
+                              <div className="ql-sd-carousel-wrap">
+                                {visibleServices.length > 3 && (
+                                  <button
+                                    type="button"
+                                    className="ql-sd-carousel-arrow left"
+                                    aria-label="Scroll services left"
+                                    onClick={() => scrollServices(-1)}
+                                  >
+                                    ‹
+                                  </button>
+                                )}
+                                <div
+                                  className={`ql-sd-service-carousel ${isDraggingServices ? "dragging" : ""}`}
+                                  ref={serviceScrollRef}
+                                  onMouseDown={handleServiceMouseDown}
+                                  onMouseMove={handleServiceMouseMove}
+                                  onMouseUp={handleServiceMouseUp}
+                                  onMouseLeave={handleServiceMouseUp}
+                                >
+                                  {visibleServices.map((srv, idx) => {
+                                    const isSelected = selectedService === srv.name;
+                                    const priceText = formatServicePrice(srv.price);
+                                    return (
+                                      <button
+                                        key={`${srv.id ?? idx}-${srv.name}`}
+                                        type="button"
+                                        className={`ql-sd-choice-card ${isSelected ? "selected" : ""}`}
+                                        onClick={() => {
+                                          if (serviceDragRef.current.moved) {
+                                            serviceDragRef.current.moved = false;
+                                            return;
+                                          }
+                                          handleSelectServiceCard(srv);
+                                        }}
+                                      >
+                                        <div className="ql-sd-choice-top">
+                                          <span className="ql-sd-choice-title">
+                                            <span className="ql-sd-radio-dot">{isSelected ? "✓" : ""}</span>
+                                            <span>{srv.name}</span>
+                                          </span>
+                                          <span className={`ql-sd-clean-price ${srv.price == null ? "muted" : ""}`}>
+                                            {priceText}
+                                          </span>
+                                        </div>
+                                        <div className="ql-sd-choice-desc">
+                                          {srv.description || "Quick counter check-in"}
+                                        </div>
+                                        {srv.estimatedTimeMin ? (
+                                          <div className="ql-sd-choice-meta">
+                                            <span>~{srv.estimatedTimeMin} mins</span>
+                                          </div>
+                                        ) : null}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {visibleServices.length > 3 && (
+                                  <button
+                                    type="button"
+                                    className="ql-sd-carousel-arrow right"
+                                    aria-label="Scroll services right"
+                                    onClick={() => scrollServices(1)}
+                                  >
+                                    ›
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="ql-sd-service-list">
+                                {visibleServices.map((srv, idx) => {
+                                  const isSelected = selectedService === srv.name;
+                                  const priceText = formatServicePrice(srv.price);
+                                  return (
+                                    <button
+                                      key={`${srv.id ?? idx}-${srv.name}`}
+                                      type="button"
+                                      className={`ql-sd-list-row ${isSelected ? "selected" : ""}`}
+                                      onClick={() => handleSelectServiceCard(srv)}
+                                    >
+                                      <span className="ql-sd-radio-dot">{isSelected ? "✓" : ""}</span>
+                                      <span className="ql-sd-list-main">
+                                        <span className="ql-sd-list-name">{srv.name}</span>
+                                        <span className="ql-sd-list-desc">
+                                          {srv.description || "Quick counter check-in"}
+                                        </span>
+                                      </span>
+                                      <span className="ql-sd-list-right">
+                                        {srv.estimatedTimeMin ? (
+                                          <span className="ql-sd-time-chip">~{srv.estimatedTimeMin} min</span>
+                                        ) : null}
+                                        <span className={`ql-sd-clean-price ${srv.price == null ? "muted" : ""}`}>
+                                          {priceText}
+                                        </span>
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {!isCarousel && (remainingCount > 0 || canCollapse || filteredServicesOptions.length > basePageSize) && (
+                            <div className="ql-sd-catalog-footer">
+                              <span>
+                                Showing <strong>{visibleServices.length}</strong> of{" "}
+                                <strong>{filteredServicesOptions.length}</strong> services
+                                {serviceQuery.trim() ? " matching search" : ""}
+                              </span>
+                              <div className="ql-sd-catalog-actions">
+                                {remainingCount > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ql-sd-expand-btn"
+                                      onClick={() =>
+                                        setServiceVisibleLimit(
+                                          visibleServices.length + basePageSize
+                                        )
+                                      }
+                                    >
+                                      Show {Math.min(remainingCount, basePageSize)} more ▼
+                                    </button>
+                                    {remainingCount > basePageSize && (
+                                      <button
+                                        type="button"
+                                        className="ql-sd-expand-btn subtle"
+                                        onClick={() =>
+                                          setServiceVisibleLimit(filteredServicesOptions.length)
+                                        }
+                                      >
+                                        Show all ({filteredServicesOptions.length})
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                                {canCollapse && (
+                                  <button
+                                    type="button"
+                                    className="ql-sd-expand-btn subtle"
+                                    onClick={() => setServiceVisibleLimit(basePageSize)}
+                                  >
+                                    Show less ▲
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()
                   )}
 
                   {shopCombos.length > 0 && (
@@ -1440,10 +1878,37 @@ export function CustomerShopDetailsPage() {
                       </div>
                     </div>
                   )}
+                  <div className="ql-sd-step-nav">
+                    <div className="ql-sd-step-nav-info">
+                      <span className="ql-sd-step-nav-label">Selected service</span>
+                      <strong>
+                        {isServicesLoading && servicesOptions.length === 0
+                          ? "Loading services..."
+                          : selectedComboObj
+                          ? `${selectedComboObj.comboName} · ${formatServicePrice(selectedComboObj.comboPrice)}`
+                          : `${selectedServiceObj?.name || selectedService} · ${formatServicePrice(selectedServiceObj?.price)}`}
+                      </strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="ql-sd-step-next-btn"
+                      disabled={isServicesLoading && servicesOptions.length === 0}
+                      onClick={() => {
+                        setBookingStep(2);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      Continue to Staff →
+                    </button>
+                  </div>
                 </section>
+                )}
 
                 {/* 3. Staff / Who Will Serve You */}
-                <section className="ql-sd-card">
+                {bookingStep === 2 && (
+                <section className="ql-sd-step-card">
                   <div className="ql-sd-card-head">
                     <div>
                       <h2>2. Choose Staff / Specialist</h2>
@@ -1453,9 +1918,47 @@ export function CustomerShopDetailsPage() {
                           : "No individual staff listed for this shop yet — Any Available Staff will auto-assign."}
                       </p>
                     </div>
-                    <span className="ql-sd-count-pill">
-                      {staffDirectory.length} Staff
-                    </span>
+                    <div className="ql-sd-catalog-toolbar-right">
+                      <span className="ql-sd-svc-count">
+                        {staffDirectory.length} staff
+                      </span>
+                      {staffDirectory.length > 0 && (
+                        <div className="ql-sd-view-toggle" role="group" aria-label="Staff layout">
+                          <button
+                            type="button"
+                            className={`ql-sd-view-btn ${staffViewMode === "list" ? "active" : ""}`}
+                            onClick={() => setStaffViewMode("list")}
+                            title="List view"
+                            aria-label="List view"
+                            aria-pressed={staffViewMode === "list"}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                              <line x1="8" y1="6" x2="21" y2="6" />
+                              <line x1="8" y1="12" x2="21" y2="12" />
+                              <line x1="8" y1="18" x2="21" y2="18" />
+                              <circle cx="4" cy="6" r="1" fill="currentColor" />
+                              <circle cx="4" cy="12" r="1" fill="currentColor" />
+                              <circle cx="4" cy="18" r="1" fill="currentColor" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            className={`ql-sd-view-btn ${staffViewMode === "grid" ? "active" : ""}`}
+                            onClick={() => setStaffViewMode("grid")}
+                            title="Carousel card view"
+                            aria-label="Grid view"
+                            aria-pressed={staffViewMode === "grid"}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {staffDirectory.length > 5 && (
@@ -1479,19 +1982,143 @@ export function CustomerShopDetailsPage() {
                     </div>
                   )}
 
-                  <div className="ql-sd-staff-catalog">
-                    <div className="ql-sd-staff-grid">
+                  {staffViewMode === "list" ? (
+                    <div className="ql-sd-service-list">
+                      <button
+                        type="button"
+                        className={`ql-sd-list-row ${selectedStaffId === "any" ? "selected" : ""}`}
+                        onClick={() => handleSelectStaffCard(null)}
+                      >
+                        <span className="ql-sd-radio-dot">{selectedStaffId === "any" ? "✓" : ""}</span>
+                        <div className="ql-sd-staff-avatar sm">⚡</div>
+                        <span className="ql-sd-list-main">
+                          <span className="ql-sd-list-name">Any Available Staff</span>
+                          <span className="ql-sd-list-desc">Fastest turn · Auto-assign</span>
+                        </span>
+                        <span className="ql-sd-list-right">
+                          <span className="ql-sd-staff-counter-pill pending">
+                            Next open counter
+                          </span>
+                        </span>
+                      </button>
+
+                      {filteredStaffDirectory.map((st) => {
+                        const isSelected = selectedStaffId === st.id;
+                        const initial = (st.name || "S").charAt(0).toUpperCase();
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className={`ql-sd-list-row ${isSelected ? "selected" : ""}`}
+                            onClick={() => handleSelectStaffCard(st)}
+                          >
+                            <span className="ql-sd-radio-dot">{isSelected ? "✓" : ""}</span>
+                            <div className="ql-sd-staff-avatar sm">
+                              {st.profileImage ? (
+                                <img
+                                  src={st.profileImage}
+                                  alt={st.name}
+                                  style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
+                                />
+                              ) : (
+                                initial
+                              )}
+                            </div>
+                            <span className="ql-sd-list-main">
+                              <span className="ql-sd-list-name">{st.name}</span>
+                              <span className="ql-sd-list-desc">
+                                {st.specialty || st.roleName}
+                                {st.experienceYears ? ` · ${st.experienceYears}y exp` : ""}
+                              </span>
+                            </span>
+                            <span className="ql-sd-list-right">
+                              <span
+                                className={`ql-sd-staff-counter-pill ${
+                                  st.counterName
+                                    ? st.counterIsOpen
+                                      ? "open"
+                                      : "closed"
+                                    : "pending"
+                                }`}
+                              >
+                                {st.counterName
+                                  ? st.counterIsOpen
+                                    ? `${st.counterName} · Open`
+                                    : `${st.counterName} · Closed`
+                                  : "Counter auto-assigns"}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                  <div className="ql-sd-carousel-wrap">
+                    {filteredStaffDirectory.length + 1 > 3 && (
+                      <button
+                        type="button"
+                        className="ql-sd-carousel-arrow left"
+                        aria-label="Scroll staff left"
+                        onClick={() => {
+                          const el = staffScrollRef.current;
+                          if (el) el.scrollBy({ left: -Math.max(290, el.clientWidth * 0.72), behavior: "smooth" });
+                        }}
+                      >
+                        ‹
+                      </button>
+                    )}
+                    <div
+                      className={`ql-sd-staff-carousel ${isDraggingStaff ? "dragging" : ""}`}
+                      ref={staffScrollRef}
+                      onMouseDown={(e) => {
+                        const el = staffScrollRef.current;
+                        if (!el || e.button !== 0) return;
+                        staffDragRef.current = {
+                          active: true,
+                          startX: e.pageX - el.offsetLeft,
+                          startScrollLeft: el.scrollLeft,
+                          moved: false,
+                        };
+                        setIsDraggingStaff(true);
+                      }}
+                      onMouseMove={(e) => {
+                        const el = staffScrollRef.current;
+                        const st = staffDragRef.current;
+                        if (!el || !st.active) return;
+                        const x = e.pageX - el.offsetLeft;
+                        const walk = x - st.startX;
+                        if (Math.abs(walk) > 6) st.moved = true;
+                        if (st.moved) {
+                          e.preventDefault();
+                          el.scrollLeft = st.startScrollLeft - walk;
+                        }
+                      }}
+                      onMouseUp={() => {
+                        staffDragRef.current.active = false;
+                        setIsDraggingStaff(false);
+                      }}
+                      onMouseLeave={() => {
+                        staffDragRef.current.active = false;
+                        setIsDraggingStaff(false);
+                      }}
+                    >
                       <button
                         type="button"
                         className={`ql-sd-staff-card ${selectedStaffId === "any" ? "selected" : ""}`}
-                        onClick={() => handleSelectStaffCard(null)}
+                        onClick={() => {
+                          if (staffDragRef.current.moved) {
+                            staffDragRef.current.moved = false;
+                            return;
+                          }
+                          handleSelectStaffCard(null);
+                        }}
                       >
                         <div className="ql-sd-staff-avatar">⚡</div>
                         <div className="ql-sd-staff-info">
                           <strong>Any Available Staff</strong>
-                          <span>Fastest next turn • Auto-assign</span>
+                          <span className="ql-sd-staff-role">Fastest turn · Auto-assign</span>
                           <span className="ql-sd-staff-counter-pill pending">
-                            🖥️ Next available open counter
+                            Next open counter
                           </span>
                         </div>
                         <span className="ql-sd-staff-check">
@@ -1507,7 +2134,13 @@ export function CustomerShopDetailsPage() {
                             key={st.id}
                             type="button"
                             className={`ql-sd-staff-card ${isSelected ? "selected" : ""}`}
-                            onClick={() => handleSelectStaffCard(st)}
+                            onClick={() => {
+                              if (staffDragRef.current.moved) {
+                                staffDragRef.current.moved = false;
+                                return;
+                              }
+                              handleSelectStaffCard(st);
+                            }}
                           >
                             <div className="ql-sd-staff-avatar">
                               {st.profileImage ? (
@@ -1522,9 +2155,9 @@ export function CustomerShopDetailsPage() {
                             </div>
                             <div className="ql-sd-staff-info">
                               <strong>{st.name}</strong>
-                              <span>
+                              <span className="ql-sd-staff-role">
                                 {st.specialty || st.roleName}
-                                {st.experienceYears ? ` • ${st.experienceYears}y exp` : ""}
+                                {st.experienceYears ? ` · ${st.experienceYears}y exp` : ""}
                               </span>
                               <span
                                 className={`ql-sd-staff-counter-pill ${
@@ -1537,9 +2170,9 @@ export function CustomerShopDetailsPage() {
                               >
                                 {st.counterName
                                   ? st.counterIsOpen
-                                    ? `🖥️ ${st.counterName} • Open`
-                                    : `🖥️ ${st.counterName} • Closed`
-                                  : "⏳ Auto-assigns counter when joined"}
+                                    ? `${st.counterName} · Open`
+                                    : `${st.counterName} · Closed`
+                                  : "Counter auto-assigns"}
                               </span>
                             </div>
                             <span className="ql-sd-staff-check">
@@ -1549,11 +2182,54 @@ export function CustomerShopDetailsPage() {
                         );
                       })}
                     </div>
+                    {filteredStaffDirectory.length + 1 > 3 && (
+                      <button
+                        type="button"
+                        className="ql-sd-carousel-arrow right"
+                        aria-label="Scroll staff right"
+                        onClick={() => {
+                          const el = staffScrollRef.current;
+                          if (el) el.scrollBy({ left: Math.max(290, el.clientWidth * 0.72), behavior: "smooth" });
+                        }}
+                      >
+                        ›
+                      </button>
+                    )}
+                  </div>
+                  )}
+
+                  <div className="ql-sd-step-nav">
+                    <button
+                      type="button"
+                      className="ql-sd-step-back-btn"
+                      onClick={() => {
+                        setBookingStep(1);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      ← Back to Service
+                    </button>
+                    <button
+                      type="button"
+                      className="ql-sd-step-next-btn"
+                      onClick={() => {
+                        setBookingStep(3);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      Continue to Time →
+                    </button>
                   </div>
                 </section>
+                )}
 
                 {/* 4. Booking Mode, Date & Time Slot Availability */}
-                <section className="ql-sd-card">
+                {bookingStep === 3 && (
+                <section className="ql-sd-step-card">
                   <div className="ql-sd-card-head">
                     <div>
                       <h2>3. Choose Booking Mode &amp; Time</h2>
@@ -1776,381 +2452,347 @@ export function CustomerShopDetailsPage() {
                       )}
                     </>
                   )}
-                </section>
-
-                {/* 5. About & Contact Info */}
-                <section className="ql-sd-card">
-                  <div className="ql-sd-card-head">
-                    <h2>About This Shop</h2>
+                  <div className="ql-sd-step-nav">
+                    <button
+                      type="button"
+                      className="ql-sd-step-back-btn"
+                      onClick={() => {
+                        setBookingStep(2);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      ← Back to Staff
+                    </button>
+                    <button
+                      type="button"
+                      className="ql-sd-step-next-btn"
+                      onClick={() => {
+                        setBookingStep(4);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                      disabled={effectiveBookingMode === 2 && !selectedSlotObj}
+                    >
+                      {effectiveBookingMode === 2 && !selectedSlotObj
+                        ? "Select a Time Slot"
+                        : "Preview Booking →"}
+                    </button>
                   </div>
-                  <p className="ql-sd-desc">
-                    {description ||
-                      `${displayName} provides ${categoryLabel.toLowerCase()} services. Book your token online, see how many people are ahead, and arrive right before your turn.`}
-                  </p>
+                </section>
+                )}
 
-                  <div className="ql-sd-info-grid">
+                {/* 5. Preview & Confirm */}
+                {bookingStep === 4 && (
+                <section className="ql-sd-step-card">
+                  <div className="ql-sd-card-head">
                     <div>
-                      <span>Full Address</span>
-                      <strong>{fullAddress}</strong>
-                    </div>
-                    {phone && (
-                      <div>
-                        <span>Contact Number</span>
-                        <strong>{phone}</strong>
-                      </div>
-                    )}
-                    {email && (
-                      <div>
-                        <span>Email</span>
-                        <strong>{email}</strong>
-                      </div>
-                    )}
-                    {maxDailyTokens && (
-                      <div>
-                        <span>Daily Token Limit</span>
-                        <strong>{maxDailyTokens} tokens/day</strong>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* 6. Location & Interactive Map */}
-                <section className="ql-sd-card">
-                  <div className="ql-sd-card-head">
-                    <h2>Shop Location on Map</h2>
-                    {directionsUrl && (
-                      <a
-                        href={directionsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ql-sd-map-ext-link"
-                      >
-                        Open in Google Maps ↗
-                      </a>
-                    )}
-                  </div>
-
-                  {hasMapCoords ? (
-                    <div className="ql-sd-map-stage">
-                      <div ref={mapElRef} className="ql-sd-leaflet-map" />
-                      <div className="ql-sd-map-style-bar">
-                        {MAP_STYLE_BUTTONS.map((btn) => (
-                          <button
-                            key={btn.key}
-                            type="button"
-                            className={`ql-sd-map-pill ${mapStyle === btn.key ? "active" : ""}`}
-                            onClick={() => setMapStyle(btn.key)}
-                          >
-                            {btn.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="ql-sd-map-fallback">
-                      <p>📍 {fullAddress}</p>
-                      <span>Exact map pin has not been added by the shop owner yet.</span>
-                    </div>
-                  )}
-                </section>
-              </div>
-
-              {/* Right Sticky Column: Complete Booking Summary & Confirmation */}
-              <aside className="ql-sd-right-col" ref={bookingCardRef} id="book">
-                <div className="ql-sd-booking-card">
-                  {bookedToken ? (
-                    <div className="ql-sd-booked-box">
-                      <div className="ql-sd-booked-pill">✓ Your Token Is Confirmed</div>
-                      <h3>Token {bookedToken.tokenNumber}</h3>
-                      <p>
-                        Show this QR pass at <strong>{displayName}</strong> when your turn comes.
+                      <h2>4. Preview Your Booking</h2>
+                      <p className="ql-sd-card-sub">
+                        Check your details before confirming your token.
                       </p>
-
-                      <div className="ql-sd-qr-wrap">
-                        <TokenQrCode token={bookedToken} size={165} />
-                      </div>
-
-                      <div className="ql-sd-booked-meta">
-                        <div>
-                          <span>Service</span>
-                          <strong>{bookedToken.service}</strong>
-                        </div>
-                        <div>
-                          <span>Counter</span>
-                          <strong>{bookedToken.counter || selectedCounter}</strong>
-                        </div>
-                        <div>
-                          <span>People Ahead</span>
-                          <strong>{bookedToken.peopleAhead ?? peopleInQueue}</strong>
-                        </div>
-                      </div>
-
-                      {bookedToken.timeSlot && (
-                        <div className="ql-sd-booked-extra">
-                          Booking Time:{" "}
-                          <strong>
-                            {bookedToken.date ? `${bookedToken.date} • ` : ""}
-                            {bookedToken.timeSlot}
-                          </strong>
-                        </div>
-                      )}
-                      {bookedToken.staffName && (
-                        <div className="ql-sd-booked-extra">
-                          Preferred Staff: <strong>{bookedToken.staffName}</strong>
-                        </div>
-                      )}
-                      {bookedToken.servicePrice !== null && bookedToken.servicePrice !== undefined && (
-                        <div className="ql-sd-booked-extra">
-                          Service Fee: <strong>{formatServicePrice(bookedToken.servicePrice)}</strong>
-                        </div>
-                      )}
-
-                      <div className="ql-sd-booked-actions" style={{ marginTop: "12px" }}>
-                        <button
-                          type="button"
-                          className="ql-btn-signup"
-                          style={{ width: "100%" }}
-                          onClick={() => navigate("/profile?tab=tokens")}
-                        >
-                          View My Bookings →
-                        </button>
-                        <button
-                          type="button"
-                          className="ql-sd-cancel-btn"
-                          onClick={handleCancelBookedToken}
-                          disabled={isCancelling}
-                        >
-                          {isCancelling ? "Cancelling..." : "Cancel Token"}
-                        </button>
-                      </div>
                     </div>
-                  ) : (
-                    <form onSubmit={handleBookToken} className="ql-sd-book-form">
-                      <div className="ql-sd-book-head">
-                        <span className="ql-section-eyebrow" style={{ marginBottom: "6px" }}>
-                          BOOK YOUR TOKEN
-                        </span>
-                        <h3>Your Selection Summary</h3>
-                        <p>
-                          Review your chosen service, price, staff, and counter before confirming.
-                        </p>
-                      </div>
+                  </div>
 
-                      {/* Quick Dropdowns kept synced with Left Cards */}
-                      {selectedComboObj && (
-                        <div className="ql-sd-receipt-row" style={{ background: "#eff6ff", padding: "8px 12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
-                          <span>🎁 Selected Combo Pack</span>
-                          <strong style={{ color: "#1665d8" }}>
-                            {selectedComboObj.comboName} ({formatServicePrice(selectedComboObj.comboPrice)})
-                          </strong>
-                        </div>
-                      )}
+                  <div className="ql-sd-simple-rows">
+                    <div className="ql-sd-simple-row static">
+                      <span>Shop</span>
+                      <strong>{displayName}</strong>
+                    </div>
 
-                      <div className="ql-sd-form-field">
-                        <label htmlFor="sd-service">Service &amp; Price</label>
-                        <select
-                          id="sd-service"
-                          value={selectedService}
-                          onChange={(e) => {
-                            const matched = servicesOptions.find((s) => s.name === e.target.value);
-                            if (matched) {
-                              handleSelectServiceCard(matched);
-                            } else {
-                              setSelectedService("");
-                              setSelectedServiceId(null);
-                            }
-                          }}
-                        >
-                          <option value="">-- Select a service --</option>
-                          {servicesOptions.map((srv, idx) => (
-                            <option key={`${srv.id ?? idx}-${srv.name}`} value={srv.name}>
-                              {srv.name} — {formatServicePrice(srv.price)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <button
+                      type="button"
+                      className="ql-sd-simple-row"
+                      onClick={() => setBookingStep(1)}
+                    >
+                      <span>Service</span>
+                      <strong>
+                        {selectedComboObj
+                          ? selectedComboObj.comboName
+                          : selectedServiceObj?.name || selectedService || "Not selected"}{" "}
+                        <em className="ql-sd-preview-edit">Edit</em>
+                      </strong>
+                    </button>
 
-                      <div className="ql-sd-form-field">
-                        <label htmlFor="sd-staff">Staff / Specialist</label>
-                        <select
-                          id="sd-staff"
-                          value={selectedStaffId}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === "any") {
-                              handleSelectStaffCard(null);
-                            } else {
-                              const found = staffDirectory.find((st) => st.id === val);
-                              handleSelectStaffCard(found || null);
-                            }
-                          }}
-                        >
-                          <option value="any">Any Available Staff (Fastest)</option>
-                          {staffDirectory.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.name} ({st.roleName})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <button
+                      type="button"
+                      className="ql-sd-simple-row"
+                      onClick={() => setBookingStep(2)}
+                    >
+                      <span>Staff</span>
+                      <strong>
+                        {selectedStaffObj ? selectedStaffObj.name : "Any available"}{" "}
+                        <em className="ql-sd-preview-edit">Edit</em>
+                      </strong>
+                    </button>
 
-                      {effectiveBookingMode === 2 && (
-                        <div className="ql-sd-form-field">
-                          <label htmlFor="sd-timeslot">Time Slot</label>
-                          <select
-                            id="sd-timeslot"
-                            value={selectedSlotObj?.label || ""}
-                            disabled={!hasServiceOrComboSelected || isSlotsLoading}
-                            onChange={(e) => setSelectedTimeSlot(e.target.value)}
-                          >
-                            <option value="">
-                              {!hasServiceOrComboSelected
-                                ? "Select a service first"
-                                : isSlotsLoading
-                                ? "Loading slots..."
-                                : availableTimeSlots.length === 0
-                                ? "No available slots"
-                                : "-- Select a time slot --"}
-                            </option>
-                            {availableTimeSlots.map((sl) => (
-                              <option key={sl.id} value={sl.label}>
-                                {sl.rangeLabel} ({sl.statusText})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                    <button
+                      type="button"
+                      className="ql-sd-simple-row"
+                      onClick={() => setBookingStep(3)}
+                    >
+                      <span>Date &amp; Time</span>
+                      <strong>
+                        {effectiveBookingMode === 1
+                          ? "Today · Live Queue"
+                          : `${formattedSelectedDateDisplay} · ${resolvedBookingTimeLabel}`}{" "}
+                        <em className="ql-sd-preview-edit">Edit</em>
+                      </strong>
+                    </button>
 
-                      {/* Summary Receipt Box */}
-                      <div className="ql-sd-receipt-box">
-                        <div className="ql-sd-receipt-row">
-                          <span>Service</span>
-                          <strong>
-                            {selectedComboObj
-                              ? selectedComboObj.comboName
-                              : selectedServiceObj?.name || selectedService || "Not selected"}
-                          </strong>
-                        </div>
-                        <div className="ql-sd-receipt-row">
-                          <span>Service Price</span>
-                          <strong style={{ color: "#1665d8" }}>
-                            {hasServiceOrComboSelected
-                              ? formatServicePrice(effectiveBookedPrice)
-                              : "—"}
-                          </strong>
-                        </div>
-                        <div className="ql-sd-receipt-row">
-                          <span>Booking Date &amp; Time</span>
-                          <strong>
-                            {effectiveBookingMode === 1
-                              ? "Today • Live Queue"
-                              : `${formattedSelectedDateDisplay} • ${resolvedBookingTimeLabel}`}
-                          </strong>
-                        </div>
-                        <div className="ql-sd-receipt-row">
-                          <span>Staff</span>
-                          <strong>
-                            {selectedStaffObj ? selectedStaffObj.name : "Any Available Staff"}
-                          </strong>
-                        </div>
-                        <div className="ql-sd-receipt-row">
-                          <span>Counter</span>
-                          <strong>
-                            {selectedStaffObj &&
-                            !selectedStaffObj.counterName &&
-                            selectedCounterId === "any"
-                              ? `Auto-allocates when ${selectedStaffObj.name} joins`
-                              : selectedCounter}
-                            {selectedStaffObj?.counterName === selectedCounter
-                              ? ` (${selectedStaffObj.name})`
-                              : ""}
-                          </strong>
-                        </div>
-                        <div className="ql-sd-receipt-row">
-                          <span>People Ahead / Wait</span>
-                          <strong style={{ color: "#059669" }}>
-                            {peopleInQueue} ahead •{" "}
-                            {selectedServiceObj?.estimatedTimeMin
-                              ? `~${selectedServiceObj.estimatedTimeMin} mins`
-                              : estWait}
-                          </strong>
-                        </div>
-                      </div>
+                    <div className="ql-sd-simple-row static">
+                      <span>Counter</span>
+                      <strong>
+                        {selectedStaffObj &&
+                        !selectedStaffObj.counterName &&
+                        selectedCounterId === "any"
+                          ? "Auto-assigned"
+                          : selectedCounter}
+                      </strong>
+                    </div>
 
-                      {bookingError && (
-                        <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: "12.5px", fontWeight: 500 }}>
-                          ⚠️ {bookingError}
-                        </div>
-                      )}
+                    <div className="ql-sd-simple-row static">
+                      <span>Est. Wait</span>
+                      <strong>
+                        {peopleInQueue} ahead ·{" "}
+                        {selectedServiceObj?.estimatedTimeMin
+                          ? `~${selectedServiceObj.estimatedTimeMin} mins`
+                          : estWait}
+                      </strong>
+                    </div>
+                  </div>
 
-                      {existingActiveTokenForDate && (
-                        <div style={{ padding: "10px 12px", borderRadius: "10px", background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: "12.5px" }}>
-                          ℹ️ You already have an active token (<strong>{existingActiveTokenForDate.tokenNumber}</strong>) at this shop for this date.
-                        </div>
-                      )}
+                  <div className="ql-sd-simple-total" style={{ marginTop: "14px" }}>
+                    <span>Total Amount</span>
+                    <strong>
+                      {hasServiceOrComboSelected
+                        ? formatServicePrice(effectiveBookedPrice)
+                        : "—"}
+                    </strong>
+                  </div>
 
-                      {currentUser ? (
-                        <button
-                          type="submit"
-                          className="ql-btn-book-token"
-                          style={{ width: "100%", height: "46px" }}
-                          disabled={
-                            isBookingSubmitting ||
-                            !hasServiceOrComboSelected ||
-                            Boolean(existingActiveTokenForDate) ||
-                            (effectiveBookingMode === 1 && !isQueueOpenFlag) ||
-                            (effectiveBookingMode === 2 && (!selectedBookingDate || !selectedSlotObj))
-                          }
-                        >
-                          {isBookingSubmitting
-                            ? "Booking Token..."
-                            : existingActiveTokenForDate
-                            ? "Already Booked for This Date"
-                            : effectiveBookingMode === 1 && !isQueueOpenFlag
-                            ? "Queue Currently Closed"
-                            : !hasServiceOrComboSelected
-                            ? "Select a Service First"
-                            : effectiveBookingMode === 2 && !selectedSlotObj
-                            ? "Select a Time Slot First"
-                            : "Confirm & Book Token →"}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ql-btn-book-token"
-                          style={{ width: "100%", height: "46px" }}
-                          onClick={() => navigate("/login")}
-                        >
-                          Login to Book Token →
-                        </button>
-                      )}
-                    </form>
+                  {bookingError && (
+                    <div className="ql-sd-simple-alert error" style={{ marginTop: "14px" }}>
+                      {bookingError}
+                    </div>
                   )}
+
+                  {existingActiveTokenForDate && (
+                    <div className="ql-sd-simple-alert warn" style={{ marginTop: "14px" }}>
+                      You already have token <strong>{existingActiveTokenForDate.tokenNumber}</strong> for this date.
+                    </div>
+                  )}
+
+                  <div className="ql-sd-step-nav">
+                    <button
+                      type="button"
+                      className="ql-sd-step-back-btn"
+                      onClick={() => {
+                        setBookingStep(3);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      ← Back to Time
+                    </button>
+                    {currentUser ? (
+                      <button
+                        type="button"
+                        className="ql-sd-step-next-btn"
+                        onClick={handleBookToken}
+                        disabled={
+                          isBookingSubmitting ||
+                          !hasServiceOrComboSelected ||
+                          Boolean(existingActiveTokenForDate) ||
+                          (effectiveBookingMode === 1 && !isQueueOpenFlag) ||
+                          (effectiveBookingMode === 2 && (!selectedBookingDate || !selectedSlotObj))
+                        }
+                      >
+                        {isBookingSubmitting
+                          ? "Booking..."
+                          : existingActiveTokenForDate
+                          ? "Already Booked"
+                          : effectiveBookingMode === 1 && !isQueueOpenFlag
+                          ? "Queue Closed"
+                          : !hasServiceOrComboSelected
+                          ? "Select a Service"
+                          : effectiveBookingMode === 2 && !selectedSlotObj
+                          ? "Select a Time Slot"
+                          : `Confirm Booking${hasServiceOrComboSelected ? ` · ${formatServicePrice(effectiveBookedPrice)}` : ""}`}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ql-sd-step-next-btn"
+                        onClick={() => navigate("/login")}
+                      >
+                        Login to Book
+                      </button>
+                    )}
+                  </div>
+                </section>
+                )}
                 </div>
-              </aside>
+                )}
+              </div>
             </div>
           </>
         )}
       </main>
 
-      {!isLoading && (shop || detailData) && !bookedToken && (
-        <div className="ql-sd-mobile-bar">
-          <div className="ql-sd-mobile-bar-info">
-            <strong>{selectedServiceObj?.name || selectedService}</strong>
-            <span>
-              {formatServicePrice(selectedServiceObj?.price)} • {resolvedBookingTimeLabel} • {selectedCounter}
-            </span>
+      {isHelpOpen && (
+        <div
+          className="ql-sd-help-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shop Help and Contact"
+        >
+          <div className="ql-sd-help-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ql-sd-help-head">
+              <h3>Need Help?</h3>
+              <button
+                type="button"
+                className="ql-sd-help-close"
+                aria-label="Close help modal"
+                onClick={() => setIsHelpOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="ql-sd-help-sub">
+              Reach out to <strong>{displayName}</strong> for queue or booking assistance.
+            </p>
+            <div className="ql-sd-help-list">
+              {phone && (
+                <a
+                  href={`tel:${String(phone).replace(/\s+/g, "")}`}
+                  className="ql-sd-help-item"
+                >
+                  <span>Phone</span>
+                  <strong>{phone}</strong>
+                </a>
+              )}
+              {email && (
+                <a href={`mailto:${email}`} className="ql-sd-help-item">
+                  <span>Email</span>
+                  <strong>{email}</strong>
+                </a>
+              )}
+              {fullAddress && (
+                <div className="ql-sd-help-item static">
+                  <span>Address</span>
+                  <strong>{fullAddress}</strong>
+                </div>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            className="ql-btn-book-token"
-            style={{ height: "40px", padding: "0 16px" }}
-            onClick={() =>
-              bookingCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-            }
-          >
-            Review &amp; Book →
-          </button>
+        </div>
+      )}
+
+      {isShareOpen && (
+        <div
+          className="ql-sd-help-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Share Shop"
+        >
+          <div className="ql-sd-help-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ql-sd-help-head">
+              <h3>Share {displayName}</h3>
+              <button
+                type="button"
+                className="ql-sd-help-close"
+                aria-label="Close share modal"
+                onClick={() => setIsShareOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="ql-sd-help-sub">
+              Choose how you want to share this shop link.
+            </p>
+            <div className="ql-sd-share-grid">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ql-sd-share-option wa"
+                onClick={() => setIsShareOpen(false)}
+              >
+                <span className="ql-sd-share-icon wa" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="#ffffff">
+                    <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.78 14.07c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.37-.14-.2-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36h.56c.18 0 .42-.07.65.49.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.75 1.24 1.61 2 1.11.99 2.04 1.3 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.38-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.7-.17 1.38Z" />
+                  </svg>
+                </span>
+                <strong>WhatsApp</strong>
+              </a>
+              <a
+                href={`sms:?body=${encodeURIComponent(shareText)}`}
+                className="ql-sd-share-option sms"
+                onClick={() => setIsShareOpen(false)}
+              >
+                <span className="ql-sd-share-icon sms" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                    <line x1="8" y1="12" x2="8.01" y2="12" strokeWidth="2.8" />
+                    <line x1="12" y1="12" x2="12.01" y2="12" strokeWidth="2.8" />
+                    <line x1="16" y1="12" x2="16.01" y2="12" strokeWidth="2.8" />
+                  </svg>
+                </span>
+                <strong>Message</strong>
+              </a>
+              <a
+                href={`mailto:?subject=${encodeURIComponent(`Book token at ${displayName}`)}&body=${encodeURIComponent(shareText)}`}
+                className="ql-sd-share-option mail"
+                onClick={() => setIsShareOpen(false)}
+              >
+                <span className="ql-sd-share-icon mail" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="2" y="4" width="20" height="16" rx="2" />
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                  </svg>
+                </span>
+                <strong>Email</strong>
+              </a>
+              <button
+                type="button"
+                className="ql-sd-share-option copy"
+                onClick={handleCopyShareLink}
+              >
+                <span className="ql-sd-share-icon copy" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                </span>
+                <strong>Copy Link</strong>
+              </button>
+            </div>
+            <div className="ql-sd-share-link-box">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                aria-label="Shop share URL"
+                onFocus={(e) => e.target.select()}
+              />
+              <button type="button" onClick={handleCopyShareLink}>
+                Copy
+              </button>
+            </div>
+            {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+              <button
+                type="button"
+                className="ql-sd-share-more-btn"
+                onClick={handleNativeShare}
+              >
+                More apps…
+              </button>
+            )}
+          </div>
         </div>
       )}
 

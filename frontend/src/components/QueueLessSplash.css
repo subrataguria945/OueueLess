@@ -1,0 +1,227 @@
+.ql-splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: #ffffff;
+  font-family: "Plus Jakarta Sans", "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: opacity, transform;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ql-splash-screen.exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ql-splash-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ql-splash-screen.exiting .ql-splash-stack {
+  transform: translate3d(0, 0, 0) scale(1.16);
+}
+
+.ql-splash-stage {
+  position: relative;
+  width: clamp(84px, 18vw, 108px);
+  height: clamp(84px, 18vw, 108px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── 4 Queue Dots gliding smoothly into the center ── */
+.ql-qdot {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
+.ql-qdot.d1 {
+  background: #0f172a;
+  animation: ql-merge-d1 0.92s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.ql-qdot.d2 {
+  background: #1d4ed8;
+  animation: ql-merge-d2 0.92s cubic-bezier(0.32, 0.72, 0, 1) 0.04s forwards;
+}
+
+.ql-qdot.d3 {
+  background: #2563eb;
+  animation: ql-merge-d3 0.92s cubic-bezier(0.32, 0.72, 0, 1) 0.08s forwards;
+}
+
+.ql-qdot.d4 {
+  background: #60a5fa;
+  animation: ql-merge-d4 0.92s cubic-bezier(0.32, 0.72, 0, 1) 0.12s forwards;
+}
+
+/* ── Q Logo blooms softly from merged center ── */
+.ql-splash-logo {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transform: scale(0.45);
+  will-change: transform, opacity;
+  animation: ql-logo-bloom 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.72s forwards;
+}
+
+.ql-splash-wordmark {
+  font-size: clamp(38px, 10vw, 68px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #0f172a;
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  will-change: transform, opacity;
+  animation: ql-word-settle 0.65s cubic-bezier(0.16, 1, 0.3, 1) 1.05s forwards;
+}
+
+.ql-splash-wordmark span {
+  color: #1665d8;
+}
+
+@keyframes ql-merge-d1 {
+  0% {
+    opacity: 0;
+    transform: translate3d(-52px, 0, 0) scale(0.7);
+  }
+
+  28% {
+    opacity: 1;
+    transform: translate3d(-52px, 0, 0) scale(1);
+  }
+
+  78% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+}
+
+@keyframes ql-merge-d2 {
+  0% {
+    opacity: 0;
+    transform: translate3d(-17px, 0, 0) scale(0.7);
+  }
+
+  28% {
+    opacity: 1;
+    transform: translate3d(-17px, 0, 0) scale(1);
+  }
+
+  78% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+}
+
+@keyframes ql-merge-d3 {
+  0% {
+    opacity: 0;
+    transform: translate3d(17px, 0, 0) scale(0.7);
+  }
+
+  28% {
+    opacity: 1;
+    transform: translate3d(17px, 0, 0) scale(1);
+  }
+
+  78% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+}
+
+@keyframes ql-merge-d4 {
+  0% {
+    opacity: 0;
+    transform: translate3d(52px, 0, 0) scale(0.7);
+  }
+
+  28% {
+    opacity: 1;
+    transform: translate3d(52px, 0, 0) scale(1);
+  }
+
+  78% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.5);
+  }
+}
+
+@keyframes ql-logo-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+
+  72% {
+    opacity: 1;
+    transform: scale(1.025);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ql-word-settle {
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .ql-splash-screen,
+  .ql-qdot,
+  .ql-splash-logo,
+  .ql-splash-wordmark {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
