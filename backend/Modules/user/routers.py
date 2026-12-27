@@ -1,6 +1,15 @@
 from datetime import date, datetime
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Path
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Path
+from Library.Notification.store import (
+    get_user_notifications_indb,
+    mark_all_notifications_read_indb,
+    mark_notification_read_indb,
+)
+from Library.Notification.tasks import (
+    notify_ticket_booked,
+    notify_ticket_cancelled,
+)
 from Library.Security.gatekeeper import require_active_user
 from .models import UpdateUserRequest, JoinQueueRequest, ShopLocationResponse
 from .utility import (
@@ -63,6 +72,7 @@ def update_user(data: UpdateUserRequest, user_id: int = Depends(require_active_u
 @router.post("/tokens", status_code=201)
 def customer_join_queue(
     data: JoinQueueRequest,
+    background_tasks: BackgroundTasks,
     user_id: int = Depends(require_active_user)
 ):
     payload = data.model_dump()
@@ -72,6 +82,14 @@ def customer_join_queue(
         raise HTTPException(
             status_code=response.get("status_code", 400),
             detail=response.get("message") or response.get("error") or "Failed to join queue",
+        )
+    token_data = response.get("data") or {}
+    if token_data.get("token_id"):
+        background_tasks.add_task(
+            notify_ticket_booked,
+            token_data["token_id"],
+            token_data.get("queue_position"),
+            token_data.get("estimated_wait_minutes"),
         )
     return response
 
@@ -134,6 +152,7 @@ def get_user_token_by_id_route(
 
 @router.delete("/tokens/{token_id}")
 def cancel_user_token_route(
+    background_tasks: BackgroundTasks,
     token_id: int = Path(ge=1),
     user_id: int = Depends(require_active_user),
 ):
@@ -148,4 +167,72 @@ def cancel_user_token_route(
             status_code=response.get("status_code", 400),
             detail=response.get("message") or response.get("error") or "Failed to cancel token",
         )
+    background_tasks.add_task(notify_ticket_cancelled, token_id, "customer")
     return response
+
+
+@router.get("/notifications")
+def get_my_notifications_route(
+    unread_only: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        data = get_user_notifications_indb(
+            user_id=user_id,
+            unread_only=unread_only,
+            limit=limit,
+            offset=offset,
+        )
+        return {
+            "status": "success",
+            "data": data,
+        }
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch notifications",
+        ) from exc
+
+
+@router.patch("/notifications/read-all")
+def mark_all_notifications_read_route(
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        updated_count = mark_all_notifications_read_indb(user_id=user_id)
+        return {
+            "status": "success",
+            "message": "All notifications marked as read",
+            "data": {"updated_count": updated_count},
+        }
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to update notifications",
+        ) from exc
+
+
+@router.patch("/notifications/{notification_id}/read")
+def mark_notification_read_route(
+    notification_id: int = Path(ge=1),
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        updated = mark_notification_read_indb(
+            user_id=user_id,
+            notification_id=notification_id,
+        )
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to update notification",
+        ) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {
+        "status": "success",
+        "message": "Notification marked as read",
+        "data": updated,
+    }

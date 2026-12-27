@@ -1,6 +1,16 @@
 from datetime import date
-from fastapi import APIRouter, Body, Path, Depends, HTTPException, status, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Path, Depends, HTTPException, status, Query
 
+from Library.Notification.tasks import (
+    notify_counter_assigned,
+    notify_service_completed,
+    notify_shop_created,
+    notify_shop_deactivated,
+    notify_staff_welcome,
+    notify_ticket_cancelled,
+    notify_token_called,
+    notify_token_status_changed,
+)
 from Library.Security.gatekeeper import require_active_user
 from .models import (
     CreateShopRequest,
@@ -54,6 +64,7 @@ router = APIRouter()
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_shop_route(
     data: CreateShopRequest,
+    background_tasks: BackgroundTasks,
     user_id: int = Depends(require_active_user),
 ):
     result = create_shop(user_id, data.model_dump())
@@ -65,6 +76,7 @@ def create_shop_route(
         )
 
     if result["status_code"] == 1:
+        background_tasks.add_task(notify_shop_created, result["shop_id"], user_id)
         return {
             "status": "success",
             "shop_id": result["shop_id"],
@@ -147,6 +159,7 @@ def update_shop_route(
 # Deactivate shop route
 @router.delete("/{shop_id}")
 def delete_shop_route(
+    background_tasks: BackgroundTasks,
     shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
@@ -159,6 +172,7 @@ def delete_shop_route(
         )
 
     if result["status_code"] == 1:
+        background_tasks.add_task(notify_shop_deactivated, shop_id, user_id)
         return {
             "status": "success",
             "message": result["message"],
@@ -402,6 +416,7 @@ def get_counters_by_shop_id_route(shop_id: int = Path(..., gt=0), user_id: int =
 @router.patch("/{shop_id}/counters/{counter_id}")
 def update_counter_assignment_route(
     data: UpdateCounterRequest,
+    background_tasks: BackgroundTasks,
     shop_id: int = Path(..., gt=0),
     counter_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
@@ -435,11 +450,15 @@ def update_counter_assignment_route(
             detail=response.get("message", "Internal server error"),
         )
 
+    if data.action in ("JOIN", "ASSIGN", "OPEN"):
+        background_tasks.add_task(notify_counter_assigned, shop_id, counter_id)
+
     return response
 
 
 @router.post("/{shop_id}/tokens/call-next")
 def call_next_token_route(
+    background_tasks: BackgroundTasks,
     shop_id: int = Path(..., gt=0),
     data: CallNextTokenRequest | None = Body(default=None),
     user_id: int = Depends(require_active_user),
@@ -467,12 +486,19 @@ def call_next_token_route(
             detail=response.get("message", "Internal server error"),
         )
 
+    res_data = response.get("data") or {}
+    if res_data.get("has_next"):
+        called_token_id = (res_data.get("token") or {}).get("token_id") or res_data.get("token_id")
+        if called_token_id:
+            background_tasks.add_task(notify_token_called, called_token_id)
+
     return response
 
 
 @router.patch("/{shop_id}/tokens/{token_id}")
 def manage_shop_token_route(
     data: ManageTokenRequest,
+    background_tasks: BackgroundTasks,
     shop_id: int = Path(..., gt=0),
     token_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
@@ -500,6 +526,13 @@ def manage_shop_token_route(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=response.get("message", "Internal server error"),
         )
+
+    if data.action == "CANCEL":
+        background_tasks.add_task(notify_ticket_cancelled, token_id, "shop")
+    elif data.action == "COMPLETE":
+        background_tasks.add_task(notify_service_completed, token_id)
+    else:
+        background_tasks.add_task(notify_token_status_changed, token_id, data.action)
 
     return response
 
@@ -620,6 +653,7 @@ def add_shop_counter_route(
 @router.post("/{shop_id}/staff", status_code=status.HTTP_201_CREATED)
 def add_shop_staff_route(
     data: AddStaffRequest,
+    background_tasks: BackgroundTasks,
     shop_id: int = Path(..., gt=0),
     owner_user_id: int = Depends(require_active_user),
 ):
@@ -647,6 +681,16 @@ def add_shop_staff_route(
                 "message": response.get("message"),
             },
         )
+
+    staff_data = response.get("data") or {}
+    background_tasks.add_task(
+        notify_staff_welcome,
+        shop_id,
+        str(data.email),
+        data.fullname,
+        data.role_id,
+        staff_data.get("user_id"),
+    )
 
     return {
         "status": "success",
