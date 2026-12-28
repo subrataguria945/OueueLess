@@ -367,3 +367,33 @@ def notify_counter_assigned(shop_id: int, counter_id: int) -> None:
             f"[Notification Task] notify_counter_assigned failed "
             f"for shop_id={shop_id}, counter_id={counter_id}: {exc}"
         )
+
+
+def notify_payment_success(token_id: int, amount_inr: float | None = None) -> None:
+    """In-app notification + Web Push when a Razorpay payment is verified."""
+    try:
+        ctx = get_token_email_context(token_id)
+        if not ctx or not ctx.get("customer_user_id"):
+            return
+        amount_text = f"INR {float(amount_inr):.2f} " if amount_inr is not None else ""
+        msg = (
+            f"Payment of {amount_text}confirmed for token "
+            f"{ctx['token_str']} at {ctx['shop_name']}."
+        )
+        create_notification(
+            user_id=ctx["customer_user_id"],
+            title="Payment Successful",
+            message=msg,
+            notif_type="PAYMENT_SUCCESS",
+            reference_type="TOKEN",
+            reference_id=token_id,
+        )
+        send_push_to_user(
+            user_id=ctx["customer_user_id"],
+            title="Payment Successful",
+            body=msg,
+            url="/tokens",
+            data={"type": "PAYMENT_SUCCESS", "token_id": token_id},
+        )
+    except Exception as exc:
+        print(f"[Notification Task] notify_payment_success failed for token_id={token_id}: {exc}")
