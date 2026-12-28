@@ -5,6 +5,7 @@ from Modules.user.routers import router as user_router
 from Modules.owner.routers import router as owner_router
 from Modules.admin.routers import router as admin_router
 from Modules.shop.routers import router as shop_router
+from Modules.payment.routers import router as payment_router
 
 load_dotenv()
 from fastapi import FastAPI
@@ -57,3 +58,6 @@ app.include_router(owner_router, prefix="/owners", tags=["Owner"])
 app.include_router(shop_router, prefix="/shops", tags=["Shop"])
 
 app.include_router(admin_router, prefix="/admin", tags=["Admin"])
+
+# Payment routes (Razorpay)
+app.include_router(payment_router, prefix="/payments", tags=["Payments"])
