@@ -1180,6 +1180,56 @@ html[data-customer-theme="dark"] .ql-sd-step-card .ql-sd-list-row {
   border-bottom-color: #24324d !important;
 }
 
+/* ── SHOP DETAILS STEP 5 (PAYMENT SECTION) ───────────────────────────────── */
+html[data-customer-theme="dark"] .ql-sd-pay-method-card {
+  background: #17223a !important;
+  border-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-method-card.selected {
+  background: rgba(79, 70, 229, 0.2) !important;
+  border-color: #6366f1 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-method-card .ql-sd-pay-title {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-method-card .ql-sd-pay-sub {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-method-card.selected .ql-sd-radio-dot {
+  background: #4f46e5 !important;
+  border-color: #6366f1 !important;
+  color: #ffffff !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-test-note {
+  background: #0f172a !important;
+  border-color: #24324d !important;
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-breakdown {
+  background: #17223a !important;
+  border-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-breakdown .ql-sd-pay-title {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-pay-breakdown .ql-sd-pay-sub {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-nonref-box {
+  background: rgba(245, 158, 11, 0.12) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+  color: #fde68a !important;
+}
+
 html[data-customer-theme="dark"] .ql-sd-simple-total > span {
   color: #94a3b8 !important;
 }

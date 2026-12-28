@@ -29,6 +29,8 @@ import { TokenQrCode } from "./customer/components/TokenQrCode";
 import { QueueLessLoader } from "./components/QueueLessLoader";
 import { NotificationBell } from "./components/NotificationBell";
 import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
+import { PayTokenButton } from "./payments/PayTokenButton";
+import { openRazorpayCheckoutForToken } from "./payments/razorpayApi";
 import { useCustomerLocation } from "./customer/useCustomerLocation";
 import { getShopDistanceKm, formatDistanceLabel, isValidLatLng } from "./locationUtils";
 import {
@@ -166,7 +168,8 @@ export function CustomerShopDetailsPage() {
   const [serviceSort, setServiceSort] = useState("default");
   const [serviceViewMode, setServiceViewMode] = useState(null); // null = auto ('list' if > 6 services, else 'grid')
   const [serviceVisibleLimit, setServiceVisibleLimit] = useState(6);
-  const [bookingStep, setBookingStep] = useState(1); // 1 = Service, 2 = Staff, 3 = Mode & Time, 4 = Preview
+  const [bookingStep, setBookingStep] = useState(1); // 1 = Service, 2 = Staff, 3 = Mode & Time, 4 = Preview, 5 = Payment
+  const [advancePolicyAccepted, setAdvancePolicyAccepted] = useState(false);
   const bookingStepperRef = useRef(null);
   const serviceScrollRef = useRef(null);
   const serviceDragRef = useRef({ active: false, startX: 0, startScrollLeft: 0, moved: false });
@@ -1053,14 +1056,68 @@ export function CustomerShopDetailsPage() {
             liveQueue?.estWaitMins ??
             null,
         };
-        setBookedToken(booked);
-        setCustomerTokensList((prev) => [booked, ...prev]);
-        const existing = loadCustomerAccountBookings();
-        const nextHistory = [booked, ...(existing.history || [])];
-        saveCustomerAccountBookings({ activeToken: booked, history: nextHistory });
-        localStorage.setItem("activeToken", JSON.stringify(booked));
-        localStorage.setItem("customer_token_history", JSON.stringify(nextHistory));
-        showToast(`Token ${booked.tokenNumber} booked successfully!`, "success");
+        const payableAmount = Number(booked.servicePrice);
+        const shouldRequireOnlinePayment =
+          Number.isFinite(payableAmount) &&
+          payableAmount > 0 &&
+          Number.isFinite(Number(booked.id)) &&
+          Number(booked.id) > 0;
+
+        if (shouldRequireOnlinePayment) {
+          let paymentConfirmed = false;
+          try {
+            const payResult = await openRazorpayCheckoutForToken({
+              tokenId: booked.id,
+              prefill: {
+                name: currentUser?.fullname || currentUser?.name || "",
+                email: currentUser?.email || "",
+                phone: currentUser?.phone || "",
+              },
+              onVerified: () => {
+                paymentConfirmed = true;
+                const paidToken = { ...booked, isPaid: true, is_paid: true };
+                setBookedToken(paidToken);
+                setCustomerTokensList((prev) => [paidToken, ...prev]);
+                const latest = loadCustomerAccountBookings();
+                const updatedHist = [paidToken, ...(latest.history || [])];
+                saveCustomerAccountBookings({ activeToken: paidToken, history: updatedHist });
+                localStorage.setItem("activeToken", JSON.stringify(paidToken));
+                localStorage.setItem("customer_token_history", JSON.stringify(updatedHist));
+                showToast(`Payment successful! Token ${booked.tokenNumber} is confirmed & Paid.`, "success");
+              },
+              onFailed: (payErr) => {
+                const msg = payErr?.message || "Payment failed. Booking was not confirmed.";
+                setBookingError(msg);
+                showToast(msg, "error");
+              },
+              onDismiss: () => {
+                const msg = "Payment cancelled. Booking was not confirmed.";
+                setBookingError(msg);
+                showToast(msg, "info");
+              },
+            });
+
+            if (!paymentConfirmed && payResult?.status !== "paid") {
+              // Automatically cancel the unpaid pending token so no unpaid booking stays active
+              await cancelCustomerTokenInApi(booked.id).catch(() => {});
+            }
+          } catch (payErr) {
+            await cancelCustomerTokenInApi(booked.id).catch(() => {});
+            const msg = payErr?.message || "Payment could not be started. Booking was not confirmed.";
+            setBookingError(msg);
+            showToast(msg, "error");
+          }
+        } else {
+          // Free service (₹0) — confirm directly without payment
+          setBookedToken(booked);
+          setCustomerTokensList((prev) => [booked, ...prev]);
+          const existing = loadCustomerAccountBookings();
+          const nextHistory = [booked, ...(existing.history || [])];
+          saveCustomerAccountBookings({ activeToken: booked, history: nextHistory });
+          localStorage.setItem("activeToken", JSON.stringify(booked));
+          localStorage.setItem("customer_token_history", JSON.stringify(nextHistory));
+          showToast(`Token ${booked.tokenNumber} booked successfully!`, "success");
+        }
       }
     } catch (err) {
       const msg = err.message || "Could not book token. Please try again.";
@@ -1414,6 +1471,38 @@ export function CustomerShopDetailsPage() {
                       )}
 
                       <div className="ql-sd-booked-actions" style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {!String(bookedToken.status || "").toLowerCase().includes("cancel") &&
+                          Number(bookedToken.servicePrice) > 0 && (() => {
+                            const fullFee = Number(bookedToken.servicePrice);
+                            const advanceFee = Math.round(fullFee * 0.2 * 100) / 100;
+                            const remainingFee = Math.max(0, Math.round((fullFee - advanceFee) * 100) / 100);
+                            return (
+                              <>
+                                <PayTokenButton
+                                  tokenId={bookedToken.id}
+                                  amount={advanceFee}
+                                  initialIsPaid={Boolean(bookedToken.isPaid || bookedToken.is_paid)}
+                                  prefill={{
+                                    name: currentUser?.fullname || currentUser?.name || "",
+                                    email: currentUser?.email || "",
+                                    phone: currentUser?.phone || "",
+                                  }}
+                                  onPaid={() => {
+                                    setBookedToken((prev) =>
+                                      prev ? { ...prev, isPaid: true, is_paid: true } : prev
+                                    );
+                                    showToast("20% advance payment successful! Token marked as Paid.", "success");
+                                  }}
+                                  onError={(msg) => showToast(msg, "error")}
+                                />
+                                {!(bookedToken.isPaid || bookedToken.is_paid) && (
+                                  <div style={{ fontSize: "11.5px", color: "#64748b", textAlign: "center" }}>
+                                    20% non-refundable advance ({formatServicePrice(advanceFee)}) · Pay remaining {formatServicePrice(remainingFee)} at shop
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         <button
                           type="button"
                           className="ql-sd-step-next-btn"
@@ -1457,6 +1546,7 @@ export function CustomerShopDetailsPage() {
                       { step: 2, title: "Staff" },
                       { step: 3, title: "Time" },
                       { step: 4, title: "Preview" },
+                      { step: 5, title: "Payment" },
                     ].map((item) => {
                       const isActive = bookingStep === item.step;
                       const isDone = bookingStep > item.step;
@@ -2602,43 +2692,300 @@ export function CustomerShopDetailsPage() {
                     >
                       ← Back to Time
                     </button>
-                    {currentUser ? (
-                      <button
-                        type="button"
-                        className="ql-sd-step-next-btn"
-                        onClick={handleBookToken}
-                        disabled={
-                          isBookingSubmitting ||
-                          !hasServiceOrComboSelected ||
-                          Boolean(existingActiveTokenForDate) ||
-                          (effectiveBookingMode === 1 && !isQueueOpenFlag) ||
-                          (effectiveBookingMode === 2 && (!selectedBookingDate || !selectedSlotObj))
+                    <button
+                      type="button"
+                      className="ql-sd-step-next-btn"
+                      onClick={() => {
+                        setBookingStep(5);
+                        if (bookingStepperRef.current) {
+                          bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
                         }
-                      >
-                        {isBookingSubmitting
-                          ? "Booking..."
-                          : existingActiveTokenForDate
-                          ? "Already Booked"
-                          : effectiveBookingMode === 1 && !isQueueOpenFlag
-                          ? "Queue Closed"
-                          : !hasServiceOrComboSelected
-                          ? "Select a Service"
-                          : effectiveBookingMode === 2 && !selectedSlotObj
-                          ? "Select a Time Slot"
-                          : `Confirm Booking${hasServiceOrComboSelected ? ` · ${formatServicePrice(effectiveBookedPrice)}` : ""}`}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ql-sd-step-next-btn"
-                        onClick={() => navigate("/login")}
-                      >
-                        Login to Book
-                      </button>
-                    )}
+                      }}
+                      disabled={
+                        !hasServiceOrComboSelected ||
+                        Boolean(existingActiveTokenForDate) ||
+                        (effectiveBookingMode === 1 && !isQueueOpenFlag) ||
+                        (effectiveBookingMode === 2 && (!selectedBookingDate || !selectedSlotObj))
+                      }
+                    >
+                      {existingActiveTokenForDate
+                        ? "Already Booked"
+                        : effectiveBookingMode === 1 && !isQueueOpenFlag
+                        ? "Queue Closed"
+                        : !hasServiceOrComboSelected
+                        ? "Select a Service"
+                        : effectiveBookingMode === 2 && !selectedSlotObj
+                        ? "Select a Time Slot"
+                        : "Continue to Payment →"}
+                    </button>
                   </div>
                 </section>
                 )}
+
+                {/* 5. Dedicated Payment Section */}
+                {bookingStep === 5 && (() => {
+                  const totalFee = Number(effectiveBookedPrice);
+                  const isPaidService = hasServiceOrComboSelected && Number.isFinite(totalFee) && totalFee > 0;
+                  const advanceAmount = isPaidService ? Math.round(totalFee * 0.2 * 100) / 100 : 0;
+                  const remainingAmount = isPaidService
+                    ? Math.max(0, Math.round((totalFee - advanceAmount) * 100) / 100)
+                    : 0;
+                  const serviceLabel = selectedComboObj
+                    ? selectedComboObj.comboName
+                    : selectedServiceObj?.name || selectedService || "Service";
+                  return (
+                    <section className="ql-sd-step-card">
+                      <div className="ql-sd-card-head">
+                        <div>
+                          <h2>5. Payment</h2>
+                          <p className="ql-sd-card-sub">
+                            {isPaidService
+                              ? "Pay 20% advance online to confirm your slot, and the remaining 80% directly at the shop."
+                              : "Review your booking payment summary."}
+                          </p>
+                        </div>
+                        <span className="ql-sd-svc-count">
+                          {isPaidService ? `20% Advance: ${formatServicePrice(advanceAmount)}` : "Free"}
+                        </span>
+                      </div>
+
+                      {isPaidService ? (
+                        <div
+                          className="ql-sd-pay-breakdown"
+                          style={{
+                            marginBottom: "16px",
+                            padding: "16px 18px",
+                            borderRadius: "12px",
+                            border: "1px solid #e2e8f0",
+                            background: "#f8fafc",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "10px",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13.5px" }}>
+                            <span className="ql-sd-pay-sub" style={{ color: "#64748b" }}>
+                              Total Service Fee ({serviceLabel})
+                            </span>
+                            <strong className="ql-sd-pay-title" style={{ color: "#0f172a" }}>
+                              {formatServicePrice(totalFee)}
+                            </strong>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              fontSize: "14px",
+                              paddingTop: "10px",
+                              borderTop: "1px dashed #cbd5e1",
+                            }}
+                          >
+                            <span style={{ color: "#4f46e5", fontWeight: 700 }}>
+                              20% Booking Advance (Pay Now · Non-Refundable)
+                            </span>
+                            <strong style={{ color: "#4f46e5", fontSize: "17px" }}>
+                              {formatServicePrice(advanceAmount)}
+                            </strong>
+                          </div>
+
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
+                            <span className="ql-sd-pay-sub" style={{ color: "#64748b" }}>
+                              Remaining 80% (Pay at Shop Counter)
+                            </span>
+                            <strong className="ql-sd-pay-title" style={{ color: "#0f172a" }}>
+                              {formatServicePrice(remainingAmount)}
+                            </strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="ql-sd-simple-total" style={{ marginBottom: "16px" }}>
+                          <span>Amount Payable ({serviceLabel})</span>
+                          <strong>{hasServiceOrComboSelected ? formatServicePrice(effectiveBookedPrice) : "—"}</strong>
+                        </div>
+                      )}
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "12px" }}>
+                        {isPaidService ? (
+                          <div
+                            className="ql-sd-pay-method-card selected"
+                            style={{
+                              textAlign: "left",
+                              padding: "16px",
+                              borderRadius: "12px",
+                              border: "1.5px solid #4f46e5",
+                              background: "rgba(79, 70, 229, 0.08)",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "6px",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                              <strong className="ql-sd-pay-title" style={{ fontSize: "14.5px", color: "#0f172a" }}>
+                                💳 Pay 20% Advance Online ({formatServicePrice(advanceAmount)})
+                              </strong>
+                              <span className="ql-sd-radio-dot">✓</span>
+                            </div>
+                            <span className="ql-sd-pay-sub" style={{ fontSize: "12.5px", color: "#64748b", lineHeight: 1.4 }}>
+                              Online advance payment via Razorpay (UPI, Card, Netbanking) is required to confirm your booking. Pay remaining {formatServicePrice(remainingAmount)} at the shop counter.
+                            </span>
+                            <span style={{ fontSize: "11px", fontWeight: 700, color: "#d97706", marginTop: "2px" }}>
+                              Booking is confirmed only after payment succeeds · Non-refundable
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            className="ql-sd-pay-method-card selected"
+                            style={{
+                              textAlign: "left",
+                              padding: "16px",
+                              borderRadius: "12px",
+                              border: "1.5px solid #1665d8",
+                              background: "rgba(22, 101, 216, 0.08)",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "6px",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                              <strong className="ql-sd-pay-title" style={{ fontSize: "14.5px", color: "#0f172a" }}>
+                                ✓ Free Booking
+                              </strong>
+                              <span className="ql-sd-radio-dot">✓</span>
+                            </div>
+                            <span className="ql-sd-pay-sub" style={{ fontSize: "12.5px", color: "#64748b", lineHeight: 1.4 }}>
+                              No online payment needed for this booking.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {isPaidService && (
+                        <>
+                          <div
+                            className="ql-sd-nonref-box"
+                            style={{
+                              marginTop: "14px",
+                              padding: "12px 14px",
+                              borderRadius: "10px",
+                              fontSize: "12.5px",
+                              lineHeight: 1.5,
+                              color: "#92400e",
+                              background: "#fffbeb",
+                              border: "1px solid #fcd34d",
+                            }}
+                          >
+                            <strong>Non-Refundable Policy:</strong> The <strong>20% booking advance ({formatServicePrice(advanceAmount)})</strong> is strictly{" "}
+                            <strong>non-refundable</strong> if you cancel or miss your turn. The remaining{" "}
+                            <strong>80% ({formatServicePrice(remainingAmount)})</strong> is payable directly at the shop counter after service.
+                          </div>
+
+                          <label
+                            className="ql-sd-pay-sub"
+                            style={{
+                              marginTop: "12px",
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: "8px",
+                              fontSize: "12.5px",
+                              color: "#334155",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={advancePolicyAccepted}
+                              onChange={(e) => setAdvancePolicyAccepted(e.target.checked)}
+                              style={{ marginTop: "2px", accentColor: "#4f46e5" }}
+                            />
+                            <span>
+                              I understand that the 20% booking advance (<strong>{formatServicePrice(advanceAmount)}</strong>) is <strong>non-refundable</strong>.
+                            </span>
+                          </label>
+
+                          <div
+                            className="ql-sd-pay-test-note"
+                            style={{
+                              marginTop: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              fontSize: "12px",
+                              color: "#475569",
+                              background: "#f8fafc",
+                              border: "1px solid #e2e8f0",
+                            }}
+                          >
+                            Secured by <strong>Razorpay</strong>. Test UPI IDs: <code>success@razorpay</code> (success) / <code>failure@razorpay</code> (fail).
+                          </div>
+                        </>
+                      )}
+
+                      {bookingError && (
+                        <div className="ql-sd-simple-alert error" style={{ marginTop: "14px" }}>
+                          {bookingError}
+                        </div>
+                      )}
+
+                      {existingActiveTokenForDate && (
+                        <div className="ql-sd-simple-alert warn" style={{ marginTop: "14px" }}>
+                          You already have token <strong>{existingActiveTokenForDate.tokenNumber}</strong> for this date.
+                        </div>
+                      )}
+
+                      <div className="ql-sd-step-nav">
+                        <button
+                          type="button"
+                          className="ql-sd-step-back-btn"
+                          onClick={() => {
+                            setBookingStep(4);
+                            if (bookingStepperRef.current) {
+                              bookingStepperRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                            }
+                          }}
+                        >
+                          ← Back to Preview
+                        </button>
+                        {currentUser ? (
+                          <button
+                            type="button"
+                            className="ql-sd-step-next-btn"
+                            onClick={handleBookToken}
+                            disabled={
+                              isBookingSubmitting ||
+                              !hasServiceOrComboSelected ||
+                              Boolean(existingActiveTokenForDate) ||
+                              (effectiveBookingMode === 1 && !isQueueOpenFlag) ||
+                              (effectiveBookingMode === 2 && (!selectedBookingDate || !selectedSlotObj)) ||
+                              (isPaidService && !advancePolicyAccepted)
+                            }
+                            style={
+                              isPaidService
+                                ? { background: "#4f46e5", borderColor: "#4338ca" }
+                                : undefined
+                            }
+                          >
+                            {isBookingSubmitting
+                              ? "Waiting for Payment..."
+                              : existingActiveTokenForDate
+                              ? "Already Booked"
+                              : isPaidService
+                              ? `Pay ${formatServicePrice(advanceAmount)} Advance & Confirm →`
+                              : "Confirm Free Booking →"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ql-sd-step-next-btn"
+                            onClick={() => navigate("/login")}
+                          >
+                            Login to Book
+                          </button>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })()}
                 </div>
                 )}
               </div>

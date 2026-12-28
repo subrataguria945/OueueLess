@@ -6,10 +6,28 @@ import {
   subscribeToPushNotifications,
   unsubscribeFromPushNotifications,
 } from "../../pushNotifications";
+import "./OwnerProfilePage.css";
+
+function EyeIcon({ open }) {
+  return open ? (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+      <line x1="1" y1="1" x2="23" y2="23" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
 
 export function OwnerProfilePage() {
   const { ownerProfile, updateOwnerProfile, changeOwnerPassword, handleLogout } = useOwner();
   const fileRef = useRef(null);
+
+  const [activeTab, setActiveTab] = useState("details");
 
   const [form, setForm] = useState({
     name: ownerProfile.name || "",
@@ -104,6 +122,7 @@ export function OwnerProfilePage() {
       setIsEnablingPush(false);
     }
   };
+
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -112,6 +131,9 @@ export function OwnerProfilePage() {
     newPassword: "",
     confirmPassword: "",
   });
+  const [showOldPass, setShowOldPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [isChangingPass, setIsChangingPass] = useState(false);
   const [passError, setPassError] = useState("");
 
@@ -174,89 +196,68 @@ export function OwnerProfilePage() {
     }
   };
 
+  const isAllowedActive = pushStatus === "granted" && isPushSubscribed;
+  const isDeniedState = pushStatus === "denied";
+  const passwordsMismatch =
+    passForm.confirmPassword.length > 0 && passForm.newPassword !== passForm.confirmPassword;
+
   return (
     <div className="adm-page-body">
-      <div
-        className="adm-page-header"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: "12px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h1 className="adm-page-title">Owner Profile &amp; Settings</h1>
-          <p className="adm-page-desc">
-            Update your merchant profile details, photo, and account password.
-          </p>
+      <div className="own-prof-shell">
+        <div className="adm-page-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h1 className="adm-page-title">Owner Profile &amp; Settings</h1>
+            <p className="adm-page-desc">
+              Manage your profile details, security, and live notification preferences.
+            </p>
+          </div>
         </div>
-        <button type="button" className="adm-btn adm-btn-secondary" onClick={handleLogout}>
-          Sign Out
-        </button>
-      </div>
 
-      <div className="own-profile-grid">
-        <div className="adm-card" style={{ padding: "22px", textAlign: "center" }}>
-          <div
-            style={{
-              width: "84px",
-              height: "84px",
-              borderRadius: "50%",
-              margin: "0 auto 12px",
-              overflow: "hidden",
-              background: "var(--adm-accent)",
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "30px",
-              fontWeight: 700,
-              border: "3px solid var(--adm-border)",
-            }}
-          >
-            {form.avatarImg ? (
-              <img
-                src={form.avatarImg}
-                alt={form.name || ownerProfile.name}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        {/* Profile Summary Header */}
+        <div className="own-prof-hero">
+          <div className="own-prof-hero-left">
+            <div className="own-prof-avatar-wrap">
+              <div className="own-prof-avatar">
+                {form.avatarImg ? (
+                  <img src={form.avatarImg} alt={form.name || ownerProfile.name} />
+                ) : (
+                  (form.name || ownerProfile.name || "O").charAt(0).toUpperCase()
+                )}
+              </div>
+              <button
+                type="button"
+                className="own-prof-avatar-cam"
+                onClick={() => fileRef.current?.click()}
+                title="Upload profile photo"
+                aria-label="Upload profile photo"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={handleAvatarUpload}
               />
-            ) : (
-              (form.name || ownerProfile.name || "O").charAt(0).toUpperCase()
-            )}
+            </div>
+
+            <div className="own-prof-meta">
+              <h2 className="own-prof-name">{form.name || ownerProfile.name}</h2>
+              <div className="own-prof-email">{ownerProfile.email || "No email"}</div>
+              <div className="own-prof-badges">
+                <span className="adm-badge adm-badge-role-admin">{ownerProfile.role}</span>
+                {ownerProfile.ownerId && (
+                  <span className="adm-badge adm-badge-neutral">Owner #{ownerProfile.ownerId}</span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <h3 style={{ margin: "0 0 4px", fontSize: "17px", color: "var(--adm-text)" }}>
-            {form.name || ownerProfile.name}
-          </h3>
-          <div style={{ fontSize: "12.5px", color: "var(--adm-text-muted)", marginBottom: "10px" }}>
-            {ownerProfile.email || "No email"}
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "center", gap: "6px", flexWrap: "wrap", marginBottom: "14px" }}>
-            <span className="adm-badge adm-badge-role-admin">{ownerProfile.role}</span>
-            {ownerProfile.ownerId && (
-              <span className="adm-badge adm-badge-neutral">Owner #{ownerProfile.ownerId}</span>
-            )}
-          </div>
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            style={{ display: "none" }}
-            onChange={handleAvatarUpload}
-          />
-
-          <div style={{ display: "flex", gap: "8px", justifyContent: "center", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="adm-btn adm-btn-sm adm-btn-secondary"
-              onClick={() => fileRef.current?.click()}
-            >
-              Upload Photo
-            </button>
+          <div className="own-prof-hero-actions">
             {form.avatarImg && (
               <button
                 type="button"
@@ -264,183 +265,288 @@ export function OwnerProfilePage() {
                 style={{ color: "#dc2626" }}
                 onClick={() => setForm((prev) => ({ ...prev, avatarImg: "" }))}
               >
-                Remove
+                Remove Photo
               </button>
             )}
+            <button type="button" className="adm-btn adm-btn-secondary" onClick={handleLogout}>
+              Sign Out
+            </button>
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-          <div className="adm-card" style={{ padding: "22px" }}>
-            <h3 style={{ margin: "0 0 14px", fontSize: "15px", color: "var(--adm-text)" }}>
-              Business Contact Details
-            </h3>
+        {/* Single-Section Tabbed Card */}
+        <div className="own-prof-card">
+          <div className="own-prof-tabs" role="tablist" aria-label="Owner profile sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "details"}
+              className={`own-prof-tab ${activeTab === "details" ? "active" : ""}`}
+              onClick={() => setActiveTab("details")}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span>Profile Details</span>
+            </button>
 
-            {error && (
-              <div className="adm-modal-alert" style={{ marginBottom: "14px" }}>
-                <span>⚠️</span>
-                <span>{error}</span>
-              </div>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "security"}
+              className={`own-prof-tab ${activeTab === "security" ? "active" : ""}`}
+              onClick={() => setActiveTab("security")}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>Security &amp; Password</span>
+            </button>
 
-            <form onSubmit={handleSubmit}>
-              <div className="adm-form-grid-2">
-                <div className="adm-field">
-                  <label className="adm-label">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    className="adm-input"
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  />
-                </div>
-
-                <div className="adm-field">
-                  <label className="adm-label">Email Address</label>
-                  <input type="email" disabled className="adm-input" value={ownerProfile.email} />
-                </div>
-
-                <div className="adm-field">
-                  <label className="adm-label">Phone Number</label>
-                  <input
-                    type="tel"
-                    className="adm-input"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  />
-                </div>
-
-                <div className="adm-field">
-                  <label className="adm-label">Business Address</label>
-                  <input
-                    type="text"
-                    className="adm-input"
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginTop: "18px", display: "flex", justifyContent: "flex-end" }}>
-                <button type="submit" className="adm-btn adm-btn-primary" disabled={isSaving}>
-                  {isSaving ? "Saving..." : "Save Profile Changes"}
-                </button>
-              </div>
-            </form>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "notifications"}
+              className={`own-prof-tab ${activeTab === "notifications" ? "active" : ""}`}
+              onClick={() => setActiveTab("notifications")}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              <span>Notifications</span>
+            </button>
           </div>
 
-          <div className="adm-card" style={{ padding: "22px" }}>
-            <h3 style={{ margin: "0 0 14px", fontSize: "15px", color: "var(--adm-text)" }}>
-              Security &amp; Password
-            </h3>
+          <div className="own-prof-body">
+            {/* Section 1: Business Contact Details */}
+            {activeTab === "details" && (
+              <form onSubmit={handleSubmit}>
+                <div className="own-prof-section-head">
+                  <h3>Business Contact Details</h3>
+                  <p>Keep your owner name, phone number, and business address up to date.</p>
+                </div>
 
-            {passError && (
-              <div className="adm-modal-alert" style={{ marginBottom: "14px" }}>
-                <span>⚠️</span>
-                <span>{passError}</span>
-              </div>
+                {error && (
+                  <div className="adm-modal-alert" style={{ marginBottom: "16px" }}>
+                    <span>⚠️</span>
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <div className="adm-form-grid-2">
+                  <div className="adm-field">
+                    <label className="adm-label">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      className="adm-input"
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="adm-field">
+                    <label className="adm-label">Email Address</label>
+                    <input type="email" disabled className="adm-input" value={ownerProfile.email} />
+                  </div>
+
+                  <div className="adm-field">
+                    <label className="adm-label">Phone Number</label>
+                    <input
+                      type="tel"
+                      className="adm-input"
+                      value={form.phone}
+                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="adm-field">
+                    <label className="adm-label">Business Address</label>
+                    <input
+                      type="text"
+                      className="adm-input"
+                      value={form.address}
+                      onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="own-prof-footer">
+                  <button type="submit" className="adm-btn adm-btn-primary" disabled={isSaving}>
+                    {isSaving ? "Saving..." : "Save Profile Changes"}
+                  </button>
+                </div>
+              </form>
             )}
 
-            <form onSubmit={handlePasswordSubmit}>
-              <div className="adm-form-grid-2">
-                <div className="adm-field" style={{ gridColumn: "1 / -1" }}>
-                  <label className="adm-label">Current Password</label>
-                  <input
-                    type="password"
-                    className="adm-input"
-                    value={passForm.oldPassword}
-                    onChange={(e) => setPassForm({ ...passForm, oldPassword: e.target.value })}
-                  />
+            {/* Section 2: Security & Password */}
+            {activeTab === "security" && (
+              <form onSubmit={handlePasswordSubmit}>
+                <div className="own-prof-section-head">
+                  <h3>Security &amp; Password</h3>
+                  <p>Use a strong password with at least 6 characters to protect your account.</p>
                 </div>
 
-                <div className="adm-field">
-                  <label className="adm-label">New Password</label>
-                  <input
-                    type="password"
-                    className="adm-input"
-                    value={passForm.newPassword}
-                    onChange={(e) => setPassForm({ ...passForm, newPassword: e.target.value })}
-                  />
+                {passError && (
+                  <div className="adm-modal-alert" style={{ marginBottom: "16px" }}>
+                    <span>⚠️</span>
+                    <span>{passError}</span>
+                  </div>
+                )}
+
+                <div className="adm-form-grid-2">
+                  <div className="adm-field" style={{ gridColumn: "1 / -1" }}>
+                    <label className="adm-label">Current Password</label>
+                    <div className="own-prof-pass-wrap">
+                      <input
+                        type={showOldPass ? "text" : "password"}
+                        className="adm-input"
+                        placeholder="Enter current password"
+                        value={passForm.oldPassword}
+                        onChange={(e) => setPassForm({ ...passForm, oldPassword: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="own-prof-pass-eye"
+                        onClick={() => setShowOldPass((v) => !v)}
+                        aria-label={showOldPass ? "Hide password" : "Show password"}
+                      >
+                        <EyeIcon open={showOldPass} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="adm-field">
+                    <label className="adm-label">New Password</label>
+                    <div className="own-prof-pass-wrap">
+                      <input
+                        type={showNewPass ? "text" : "password"}
+                        className="adm-input"
+                        placeholder="At least 6 characters"
+                        value={passForm.newPassword}
+                        onChange={(e) => setPassForm({ ...passForm, newPassword: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="own-prof-pass-eye"
+                        onClick={() => setShowNewPass((v) => !v)}
+                        aria-label={showNewPass ? "Hide password" : "Show password"}
+                      >
+                        <EyeIcon open={showNewPass} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="adm-field">
+                    <label className="adm-label">Confirm New Password</label>
+                    <div className="own-prof-pass-wrap">
+                      <input
+                        type={showConfirmPass ? "text" : "password"}
+                        className="adm-input"
+                        placeholder="Repeat new password"
+                        value={passForm.confirmPassword}
+                        onChange={(e) =>
+                          setPassForm({ ...passForm, confirmPassword: e.target.value })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="own-prof-pass-eye"
+                        onClick={() => setShowConfirmPass((v) => !v)}
+                        aria-label={showConfirmPass ? "Hide password" : "Show password"}
+                      >
+                        <EyeIcon open={showConfirmPass} />
+                      </button>
+                    </div>
+                    {passwordsMismatch && (
+                      <span style={{ fontSize: "12px", color: "#dc2626", marginTop: "4px", display: "block" }}>
+                        Passwords do not match.
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="adm-field">
-                  <label className="adm-label">Confirm New Password</label>
-                  <input
-                    type="password"
-                    className="adm-input"
-                    value={passForm.confirmPassword}
-                    onChange={(e) =>
-                      setPassForm({ ...passForm, confirmPassword: e.target.value })
-                    }
-                  />
+                <div className="own-prof-footer">
+                  <button
+                    type="submit"
+                    className="adm-btn adm-btn-primary"
+                    disabled={isChangingPass || passwordsMismatch}
+                  >
+                    {isChangingPass ? "Updating..." : "Update Password"}
+                  </button>
                 </div>
-              </div>
+              </form>
+            )}
 
-              <div style={{ marginTop: "18px", display: "flex", justifyContent: "flex-end" }}>
-                <button
-                  type="submit"
-                  className="adm-btn adm-btn-secondary"
-                  disabled={isChangingPass}
-                >
-                  {isChangingPass ? "Updating..." : "Update Password"}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div className="adm-panel">
-            <div className="adm-panel-header">
+            {/* Section 3: Notifications */}
+            {activeTab === "notifications" && (
               <div>
-                <h3 className="adm-panel-title">Browser Push Notifications</h3>
-                <p className="adm-panel-subtitle">
-                  {!isPushSupported()
-                    ? "Your browser does not support Web Push notifications."
-                    : pushStatus === "granted" && isPushSubscribed
-                    ? "Push alerts are active for this device. You will receive instant queue and booking alerts."
-                    : pushStatus === "denied"
-                    ? "Blocked in browser settings. Click Allow Notifications for instructions."
-                    : "Allow notifications to receive instant booking and queue alerts even when the tab is closed."}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="adm-btn adm-btn-primary"
-                disabled={!isPushSupported() || isEnablingPush || (pushStatus === "granted" && isPushSubscribed)}
-                onClick={handleAllowNotifications}
-                style={
-                  pushStatus === "granted" && isPushSubscribed
-                    ? { background: "#16a34a", borderColor: "#16a34a", color: "#ffffff", cursor: "default" }
-                    : undefined
-                }
-              >
-                {isEnablingPush
-                  ? "Enabling..."
-                  : pushStatus === "granted" && isPushSubscribed
-                  ? "✓ Allowed"
-                  : "Allow Notifications"}
-              </button>
-            </div>
-            {pushError && (
-              <div className="adm-modal-alert" style={{ marginTop: "12px" }}>
-                <span>⚠️</span>
-                <span>{pushError}</span>
-              </div>
-            )}
-            {pushNotice && (
-              <div
-                style={{
-                  marginTop: "12px",
-                  padding: "10px 12px",
-                  borderRadius: "8px",
-                  background: "#f0fdf4",
-                  border: "1px solid #bbf7d0",
-                  color: "#15803d",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                }}
-              >
-                {pushNotice}
+                <div className="own-prof-section-head">
+                  <h3>Notification Preferences</h3>
+                  <p>Stay updated with instant booking and queue alerts on this device.</p>
+                </div>
+
+                <div
+                  className={`own-prof-push-box ${
+                    isAllowedActive ? "is-allowed" : isDeniedState ? "is-denied" : ""
+                  }`}
+                >
+                  <div className="own-prof-push-copy">
+                    <h4>Browser Push Notifications</h4>
+                    <p>
+                      {!isPushSupported()
+                        ? "Your browser does not support Web Push notifications."
+                        : isAllowedActive
+                        ? "Push alerts are active for this device. You will receive instant queue and booking alerts."
+                        : isDeniedState
+                        ? "Blocked in browser settings. Click Allow Notifications for instructions."
+                        : "Allow notifications to receive instant booking and queue alerts even when the tab is closed."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-primary"
+                    disabled={!isPushSupported() || isEnablingPush || isAllowedActive}
+                    onClick={handleAllowNotifications}
+                    style={
+                      isAllowedActive
+                        ? { background: "#16a34a", borderColor: "#16a34a", color: "#ffffff", cursor: "default" }
+                        : undefined
+                    }
+                  >
+                    {isEnablingPush
+                      ? "Enabling..."
+                      : isAllowedActive
+                      ? "✓ Allowed"
+                      : "Allow Notifications"}
+                  </button>
+                </div>
+
+                {pushError && (
+                  <div className="adm-modal-alert" style={{ marginTop: "14px" }}>
+                    <span>⚠️</span>
+                    <span>{pushError}</span>
+                  </div>
+                )}
+                {pushNotice && (
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      padding: "10px 14px",
+                      borderRadius: "10px",
+                      background: "rgba(22, 163, 74, 0.1)",
+                      border: "1px solid rgba(22, 163, 74, 0.35)",
+                      color: "#15803d",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {pushNotice}
+                  </div>
+                )}
               </div>
             )}
           </div>

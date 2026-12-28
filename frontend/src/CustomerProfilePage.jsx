@@ -15,6 +15,8 @@ import {
 } from "./pushNotifications";
 import { NotificationBell } from "./components/NotificationBell";
 import { CustomerThemeToggle } from "./components/CustomerThemeToggle";
+import { PayTokenButton } from "./payments/PayTokenButton";
+import { fetchMyPayments } from "./payments/razorpayApi";
 import {
   fetchCustomerProfileFromApi,
   fetchCustomerBookingsFromApi,
@@ -160,6 +162,33 @@ export function CustomerProfilePage() {
     }
     return loadCustomerAccountBookings().history;
   });
+
+  // Payment History (live from GET /payments/my)
+  const [paymentHistory, setPaymentHistory] = useState([]);
+  const [isPaymentsLoading, setIsPaymentsLoading] = useState(false);
+  const [paymentsError, setPaymentsError] = useState("");
+
+  const loadPaymentHistory = () => {
+    if (!hasCustomerSession()) return;
+    setIsPaymentsLoading(true);
+    setPaymentsError("");
+    fetchMyPayments({ limit: 20, offset: 0 })
+      .then((res) => {
+        setPaymentHistory(Array.isArray(res?.payments) ? res.payments : []);
+      })
+      .catch((err) => {
+        setPaymentsError(err?.message || "Could not load payment history.");
+      })
+      .finally(() => {
+        setIsPaymentsLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    if (activeTab === "payments" && hasCustomerSession()) {
+      loadPaymentHistory();
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (hasCustomerSession() && currentUser) {
@@ -1011,6 +1040,13 @@ export function CustomerProfilePage() {
             </button>
             <button
               type="button"
+              className={`ql-profile-tab-button ${activeTab === "payments" ? "active" : ""}`}
+              onClick={() => handleSelectTab("payments")}
+            >
+              <span>💳 Payments</span>
+            </button>
+            <button
+              type="button"
               className={`ql-profile-tab-button ${activeTab === "notifications" ? "active" : ""}`}
               onClick={() => handleSelectTab("notifications")}
             >
@@ -1354,6 +1390,37 @@ export function CustomerProfilePage() {
                           </span>
 
                           <div className="ql-profile-card-actions">
+                            {!String(item.status || "").toLowerCase().includes("cancel") &&
+                              Number(item.servicePrice) > 0 && (
+                                <PayTokenButton
+                                  tokenId={item.id}
+                                  amount={Math.round(Number(item.servicePrice) * 0.2 * 100) / 100}
+                                  compact
+                                  initialIsPaid={Boolean(item.isPaid || item.is_paid)}
+                                  prefill={{
+                                    name: profileData.name || customerFullName || "",
+                                    email: profileData.email || customerEmail || "",
+                                    phone: profileData.phone || "",
+                                  }}
+                                  onPaid={() => {
+                                    setTokenHistory((prev) =>
+                                      prev.map((t) =>
+                                        String(t.id) === String(item.id)
+                                          ? { ...t, isPaid: true, is_paid: true }
+                                          : t
+                                      )
+                                    );
+                                    if (activeToken && String(activeToken.id) === String(item.id)) {
+                                      setActiveToken((prev) =>
+                                        prev ? { ...prev, isPaid: true, is_paid: true } : prev
+                                      );
+                                    }
+                                    showToast("Payment successful! Token marked as Paid.", "success");
+                                    if (activeTab === "payments") loadPaymentHistory();
+                                  }}
+                                  onError={(msg) => showToast(msg, "error")}
+                                />
+                              )}
                             {!String(item.status || "").toLowerCase().includes("cancel") && (
                               <button
                                 type="button"
@@ -1415,6 +1482,105 @@ export function CustomerProfilePage() {
                         Explore Shops →
                       </button>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB: Payments History */}
+            {activeTab === "payments" && (
+              <div style={{ maxWidth: "920px" }}>
+                <div className="ql-profile-bookings-head" style={{ marginBottom: "16px" }}>
+                  <h3 className="ql-profile-bookings-title" style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
+                    Payment History ({paymentHistory.length})
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
+                    Powered by Razorpay
+                  </span>
+                </div>
+
+                {paymentsError && (
+                  <div
+                    style={{
+                      marginBottom: "14px",
+                      padding: "12px 14px",
+                      borderRadius: "10px",
+                      background: "rgba(239, 68, 68, 0.1)",
+                      border: "1px solid rgba(239, 68, 68, 0.3)",
+                      color: "#dc2626",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {paymentsError}
+                  </div>
+                )}
+
+                {isPaymentsLoading ? (
+                  <div className="ql-profile-empty-token-box" style={{ padding: "28px", borderRadius: "14px", background: "#f8fafc", border: "1px dashed #cbd5e1", textAlign: "center", color: "#64748b", fontSize: "14px" }}>
+                    Loading payment history...
+                  </div>
+                ) : paymentHistory.length === 0 ? (
+                  <div className="ql-profile-empty-token-box" style={{ padding: "32px 20px", borderRadius: "14px", background: "#f8fafc", border: "1px dashed #cbd5e1", textAlign: "center", color: "#64748b", fontSize: "14px" }}>
+                    <p className="ql-profile-empty-token-title" style={{ margin: "0 0 8px", fontWeight: 600, color: "#0f172a" }}>
+                      No payments yet.
+                    </p>
+                    <p style={{ margin: 0, fontSize: "13px" }}>
+                      Paid queue bookings will appear here with your Razorpay receipt details.
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    {paymentHistory.map((p, idx) => {
+                      const rawStatus = String(p.status || p.payment_status || "PENDING").toUpperCase();
+                      const isPaidRow = rawStatus === "PAID" || rawStatus === "CAPTURED" || rawStatus === "SUCCESS";
+                      const isFailedRow = rawStatus === "FAILED" || rawStatus === "ERROR";
+                      const amountInr =
+                        p.amount_inr != null
+                          ? Number(p.amount_inr)
+                          : p.amount != null
+                          ? Number(p.amount) / 100
+                          : 0;
+                      const createdAtLabel = p.created_at
+                        ? new Date(p.created_at).toLocaleString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "";
+                      return (
+                        <div key={p.payment_id ?? p.id ?? p.order_id ?? idx} className="ql-profile-booking-card">
+                          <div className="ql-profile-booking-left">
+                            <div className="ql-profile-token-pill" style={{ minWidth: "56px", fontSize: "13px" }}>
+                              ₹{Number.isFinite(amountInr) ? amountInr.toLocaleString("en-IN") : "0"}
+                            </div>
+                            <div className="ql-profile-booking-details">
+                              <h4>{p.shop_name || "QueueLess Booking"}</h4>
+                              <p>
+                                <strong>{p.item_name || "Queue Service"}</strong>
+                                {p.token_str ? ` • Token ${p.token_str}` : ""}
+                              </p>
+                              <p style={{ marginTop: "3px", fontSize: "12px" }}>
+                                {p.razorpay_payment_id || p.order_id ? `Ref: ${p.razorpay_payment_id || p.order_id}` : ""}
+                                {createdAtLabel ? ` • ${createdAtLabel}` : ""}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="ql-profile-booking-right">
+                            <span
+                              className={`ql-booking-status-badge ${
+                                isPaidRow ? "completed" : isFailedRow ? "cancelled" : "active"
+                              }`}
+                            >
+                              ● {isPaidRow ? "PAID" : rawStatus}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

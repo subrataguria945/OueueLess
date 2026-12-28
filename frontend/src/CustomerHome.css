@@ -3824,24 +3824,29 @@ button.ql-profile-stat-card:hover {
     flex-wrap: nowrap;
     align-items: center;
   }
+
   .ql-logo-svg {
     width: 30px;
     height: 30px;
     flex-shrink: 0;
   }
+
   .ql-brand-title {
     font-size: 18px;
     white-space: nowrap;
   }
+
   .ql-nav-actions {
     flex-wrap: nowrap;
     gap: 6px;
     flex-shrink: 0;
   }
+
   .ql-nav-user-cluster {
     flex-wrap: nowrap;
     gap: 6px;
   }
+
   .ql-customer-pill {
     flex: 0 0 34px;
     width: 34px !important;
@@ -3855,10 +3860,12 @@ button.ql-profile-stat-card:hover {
     justify-content: center !important;
     overflow: hidden;
   }
+
   .ql-customer-pill-name,
   .ql-customer-pill-caret {
     display: none !important;
   }
+
   .ql-customer-pill-avatar {
     flex: 0 0 34px;
     width: 34px !important;
@@ -3871,6 +3878,7 @@ button.ql-profile-stat-card:hover {
     font-size: 13px !important;
     line-height: 1 !important;
   }
+
   .ql-nav-actions .ql-btn-login,
   .ql-nav-actions .ql-btn-signup {
     height: 32px;
@@ -3878,18 +3886,22 @@ button.ql-profile-stat-card:hover {
     font-size: 12px;
     white-space: nowrap;
   }
+
   .ql-hero-section {
     padding-left: 14px;
     padding-right: 14px;
   }
+
   .ql-hero-title {
     font-size: clamp(26px, 7.2vw, 34px);
     line-height: 1.2;
   }
+
   .ql-hero-subtitle {
     font-size: 14px;
     line-height: 1.5;
   }
+
   .ql-search-box,
   .ql-search-card {
     box-sizing: border-box;
