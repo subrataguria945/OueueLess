@@ -1979,6 +1979,306 @@
   color: #1665d8;
 }
 
+.ql-sd-prev-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.ql-sd-prev-tile {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ql-sd-prev-tile.editable:hover {
+  border-color: #93c5fd;
+  background: #f0f7ff;
+}
+
+.ql-sd-prev-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ql-sd-prev-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.ql-sd-split-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ql-sd-split-details {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.ql-sd-split-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ql-sd-split-row:last-child {
+  border-bottom: none;
+}
+
+.ql-sd-split-lbl {
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.ql-sd-split-val-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.ql-sd-split-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  text-align: right;
+  word-break: break-word;
+}
+
+.ql-sd-split-price-box {
+  border: 1px solid #c7d2fe;
+  border-radius: 14px;
+  background: linear-gradient(155deg, #f8fbff 0%, #eef2ff 100%);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ql-sd-split-price-head {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #4f46e5;
+}
+
+.ql-sd-split-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.ql-sd-split-price-row strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.ql-sd-split-price-row.highlight {
+  font-size: 15px;
+  font-weight: 700;
+  color: #4f46e5;
+}
+
+.ql-sd-split-price-row.highlight strong {
+  font-size: 20px;
+  font-weight: 800;
+  color: #4f46e5;
+}
+
+.ql-sd-split-price-divider {
+  border-top: 1px dashed #c7d2fe;
+}
+
+.ql-sd-split-price-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(199, 210, 254, 0.8);
+  font-size: 12px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+@media (max-width: 768px) {
+  .ql-sd-split-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ql-sd-receipt {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.ql-sd-receipt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  transition: background-color 0.14s ease;
+}
+
+.ql-sd-receipt-row:hover {
+  background: #f8fafc;
+}
+
+.ql-sd-receipt-ico {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.ql-sd-receipt-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ql-sd-receipt-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #64748b;
+}
+
+.ql-sd-receipt-val {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.ql-sd-receipt-fees {
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #f8fbff 0%, #eef2ff 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ql-sd-receipt-fee-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.ql-sd-receipt-fee-row strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.ql-sd-receipt-fee-row.advance {
+  padding-top: 8px;
+  border-top: 1px dashed #c7d2fe;
+  color: #4f46e5;
+  font-weight: 700;
+}
+
+.ql-sd-receipt-fee-row.advance strong {
+  color: #4f46e5;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.ql-sd-prev-edit-btn {
+  border: none;
+  background: rgba(22, 101, 216, 0.08);
+  color: #1665d8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ql-sd-prev-edit-btn:hover {
+  background: rgba(22, 101, 216, 0.16);
+}
+
+.ql-sd-prev-val {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.ql-sd-prev-summary {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #dbeafe;
+  background: linear-gradient(135deg, #f8fbff 0%, #eef2ff 100%);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.ql-sd-prev-sum-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ql-sd-prev-sum-item span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.ql-sd-prev-sum-item strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.ql-sd-prev-sum-item.accent span,
+.ql-sd-prev-sum-item.accent strong {
+  color: #4f46e5;
+}
+
 .ql-sd-simple-total {
   display: flex;
   align-items: baseline;

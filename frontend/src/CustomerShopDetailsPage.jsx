@@ -2578,93 +2578,105 @@ export function CustomerShopDetailsPage() {
                 </section>
                 )}
 
-                {/* 5. Preview & Confirm */}
-                {bookingStep === 4 && (
+                {/* 4. Preview Your Booking */}
+                {bookingStep === 4 && (() => {
+                  const previewTotal = Number(effectiveBookedPrice);
+                  const hasPaidPreview = hasServiceOrComboSelected && Number.isFinite(previewTotal) && previewTotal > 0;
+                  const previewAdvance = hasPaidPreview ? Math.round(previewTotal * 0.2 * 100) / 100 : 0;
+                  const previewBalance = hasPaidPreview
+                    ? Math.max(0, Math.round((previewTotal - previewAdvance) * 100) / 100)
+                    : 0;
+                  const previewService = selectedComboObj
+                    ? selectedComboObj.comboName
+                    : selectedServiceObj?.name || selectedService || "Not selected";
+                  const previewTime =
+                    effectiveBookingMode === 1
+                      ? "Today · Live Queue"
+                      : `${formattedSelectedDateDisplay} · ${resolvedBookingTimeLabel}`;
+                  const previewCounter =
+                    selectedStaffObj &&
+                    !selectedStaffObj.counterName &&
+                    selectedCounterId === "any"
+                      ? "Auto-assigned"
+                      : selectedCounter;
+
+                  return (
                 <section className="ql-sd-step-card">
                   <div className="ql-sd-card-head">
                     <div>
                       <h2>4. Preview Your Booking</h2>
                       <p className="ql-sd-card-sub">
-                        Check your details before confirming your token.
+                        Review your booking summary before proceeding to payment.
                       </p>
                     </div>
                   </div>
 
-                  <div className="ql-sd-simple-rows">
-                    <div className="ql-sd-simple-row static">
-                      <span>Shop</span>
-                      <strong>{displayName}</strong>
+                  <div className="ql-sd-split-preview">
+                    {/* Left: Clean Booking Details List */}
+                    <div className="ql-sd-split-details">
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Shop</span>
+                        <strong className="ql-sd-split-val">{displayName}</strong>
+                      </div>
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Service</span>
+                        <strong className="ql-sd-split-val">{previewService}</strong>
+                      </div>
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Staff</span>
+                        <strong className="ql-sd-split-val">
+                          {selectedStaffObj ? selectedStaffObj.name : "Any available"}
+                        </strong>
+                      </div>
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Date &amp; Time</span>
+                        <strong className="ql-sd-split-val">{previewTime}</strong>
+                      </div>
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Counter</span>
+                        <strong className="ql-sd-split-val">{previewCounter}</strong>
+                      </div>
+                      <div className="ql-sd-split-row">
+                        <span className="ql-sd-split-lbl">Est. Wait</span>
+                        <strong className="ql-sd-split-val">
+                          {peopleInQueue} ahead ·{" "}
+                          {selectedServiceObj?.estimatedTimeMin
+                            ? `~${selectedServiceObj.estimatedTimeMin} mins`
+                            : estWait}
+                        </strong>
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      className="ql-sd-simple-row"
-                      onClick={() => setBookingStep(1)}
-                    >
-                      <span>Service</span>
-                      <strong>
-                        {selectedComboObj
-                          ? selectedComboObj.comboName
-                          : selectedServiceObj?.name || selectedService || "Not selected"}{" "}
-                        <em className="ql-sd-preview-edit">Edit</em>
-                      </strong>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="ql-sd-simple-row"
-                      onClick={() => setBookingStep(2)}
-                    >
-                      <span>Staff</span>
-                      <strong>
-                        {selectedStaffObj ? selectedStaffObj.name : "Any available"}{" "}
-                        <em className="ql-sd-preview-edit">Edit</em>
-                      </strong>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="ql-sd-simple-row"
-                      onClick={() => setBookingStep(3)}
-                    >
-                      <span>Date &amp; Time</span>
-                      <strong>
-                        {effectiveBookingMode === 1
-                          ? "Today · Live Queue"
-                          : `${formattedSelectedDateDisplay} · ${resolvedBookingTimeLabel}`}{" "}
-                        <em className="ql-sd-preview-edit">Edit</em>
-                      </strong>
-                    </button>
-
-                    <div className="ql-sd-simple-row static">
-                      <span>Counter</span>
-                      <strong>
-                        {selectedStaffObj &&
-                        !selectedStaffObj.counterName &&
-                        selectedCounterId === "any"
-                          ? "Auto-assigned"
-                          : selectedCounter}
-                      </strong>
+                    {/* Right: Price Summary Box */}
+                    <div className="ql-sd-split-price-box">
+                      <div className="ql-sd-split-price-head">Payment Summary</div>
+                      <div className="ql-sd-split-price-row">
+                        <span>Total Service Fee</span>
+                        <strong>
+                          {hasServiceOrComboSelected ? formatServicePrice(effectiveBookedPrice) : "—"}
+                        </strong>
+                      </div>
+                      {hasPaidPreview ? (
+                        <>
+                          <div className="ql-sd-split-price-divider" />
+                          <div className="ql-sd-split-price-row highlight">
+                            <span>Pay Now (20%)</span>
+                            <strong>{formatServicePrice(previewAdvance)}</strong>
+                          </div>
+                          <div className="ql-sd-split-price-row">
+                            <span>Pay at Shop (80%)</span>
+                            <strong>{formatServicePrice(previewBalance)}</strong>
+                          </div>
+                          <div className="ql-sd-split-price-note">
+                            20% advance is non-refundable. Remaining 80% is paid at the shop counter.
+                          </div>
+                        </>
+                      ) : (
+                        <div className="ql-sd-split-price-note">
+                          No online advance payment required for this booking.
+                        </div>
+                      )}
                     </div>
-
-                    <div className="ql-sd-simple-row static">
-                      <span>Est. Wait</span>
-                      <strong>
-                        {peopleInQueue} ahead ·{" "}
-                        {selectedServiceObj?.estimatedTimeMin
-                          ? `~${selectedServiceObj.estimatedTimeMin} mins`
-                          : estWait}
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div className="ql-sd-simple-total" style={{ marginTop: "14px" }}>
-                    <span>Total Amount</span>
-                    <strong>
-                      {hasServiceOrComboSelected
-                        ? formatServicePrice(effectiveBookedPrice)
-                        : "—"}
-                    </strong>
                   </div>
 
                   {bookingError && (
@@ -2720,7 +2732,8 @@ export function CustomerShopDetailsPage() {
                     </button>
                   </div>
                 </section>
-                )}
+                  );
+                })()}
 
                 {/* 5. Dedicated Payment Section */}
                 {bookingStep === 5 && (() => {

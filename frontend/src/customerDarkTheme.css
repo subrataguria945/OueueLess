@@ -1139,6 +1139,141 @@ html[data-customer-theme="dark"] .ql-sd-slot-chip.unavailable {
 }
 
 /* ── SHOP DETAILS STEP 4 (PREVIEW SUMMARY) ───────────────────────────────── */
+/* ── SHOP DETAILS STEP 4 (2-PART SPLIT PREVIEW) ──────────────────────────── */
+html[data-customer-theme="dark"] .ql-sd-split-details {
+  background: #17223a !important;
+  border-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-row {
+  border-bottom-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-lbl {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-val {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-box {
+  background: linear-gradient(155deg, #17223a 0%, #1c1f40 100%) !important;
+  border-color: rgba(99, 102, 241, 0.4) !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-head,
+html[data-customer-theme="dark"] .ql-sd-split-price-row.highlight,
+html[data-customer-theme="dark"] .ql-sd-split-price-row.highlight strong {
+  color: #a5b4fc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-row {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-row strong {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-divider {
+  border-top-color: rgba(99, 102, 241, 0.4) !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-split-price-note {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-color: rgba(99, 102, 241, 0.28) !important;
+  color: #cbd5e1 !important;
+}
+
+/* ── SHOP DETAILS STEP 4 (RECEIPT LIST PREVIEW) ──────────────────────────── */
+html[data-customer-theme="dark"] .ql-sd-receipt {
+  background: #17223a !important;
+  border-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-row {
+  border-bottom-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-row:hover {
+  background: rgba(59, 130, 246, 0.08) !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-ico {
+  background: rgba(59, 130, 246, 0.14) !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-lbl {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-val {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-fees {
+  background: linear-gradient(135deg, #131c31 0%, #1c1f40 100%) !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-fee-row {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-fee-row strong {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-fee-row.advance {
+  border-top-color: rgba(99, 102, 241, 0.4) !important;
+  color: #a5b4fc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-receipt-fee-row.advance strong {
+  color: #a5b4fc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-tile {
+  background: #17223a !important;
+  border-color: #24324d !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-tile.editable:hover {
+  border-color: #3b82f6 !important;
+  background: #1b2844 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-label {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-val {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-edit-btn {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-summary {
+  background: linear-gradient(135deg, #17223a 0%, #1c1f40 100%) !important;
+  border-color: #2f3d63 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-sum-item span {
+  color: #94a3b8 !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-sum-item strong {
+  color: #f8fafc !important;
+}
+
+html[data-customer-theme="dark"] .ql-sd-prev-sum-item.accent span,
+html[data-customer-theme="dark"] .ql-sd-prev-sum-item.accent strong {
+  color: #a5b4fc !important;
+}
+
 html[data-customer-theme="dark"] .ql-sd-simple-rows {
   border-top: 1px solid #24324d !important;
 }

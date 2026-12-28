@@ -167,27 +167,43 @@ export function CustomerProfilePage() {
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [isPaymentsLoading, setIsPaymentsLoading] = useState(false);
   const [paymentsError, setPaymentsError] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const [selectedPaymentReceipt, setSelectedPaymentReceipt] = useState(null);
 
-  const loadPaymentHistory = () => {
+  const loadPaymentHistory = ({ silent = false } = {}) => {
     if (!hasCustomerSession()) return;
-    setIsPaymentsLoading(true);
-    setPaymentsError("");
+    if (!silent) {
+      setIsPaymentsLoading(true);
+      setPaymentsError("");
+    }
     fetchMyPayments({ limit: 20, offset: 0 })
       .then((res) => {
         setPaymentHistory(Array.isArray(res?.payments) ? res.payments : []);
       })
       .catch((err) => {
-        setPaymentsError(err?.message || "Could not load payment history.");
+        if (!silent) {
+          setPaymentsError(err?.message || "Could not load payment history.");
+        }
       })
       .finally(() => {
-        setIsPaymentsLoading(false);
+        if (!silent) setIsPaymentsLoading(false);
       });
   };
 
   useEffect(() => {
-    if (activeTab === "payments" && hasCustomerSession()) {
-      loadPaymentHistory();
-    }
+    if (activeTab !== "payments" || !hasCustomerSession()) return undefined;
+    loadPaymentHistory({ silent: paymentHistory.length > 0 });
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadPaymentHistory({ silent: true });
+      }
+    }, 12000);
+    const onFocus = () => loadPaymentHistory({ silent: true });
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [activeTab]);
 
   useEffect(() => {
@@ -1488,15 +1504,181 @@ export function CustomerProfilePage() {
             )}
 
             {/* TAB: Payments History */}
-            {activeTab === "payments" && (
+            {activeTab === "payments" && (() => {
+              const formatMoney = (val) => {
+                const n = Number(val);
+                if (!Number.isFinite(n) || n <= 0) return "₹0";
+                const isWhole = Math.abs(n - Math.round(n)) < 0.001;
+                return `₹${n.toLocaleString("en-IN", {
+                  minimumFractionDigits: isWhole ? 0 : 2,
+                  maximumFractionDigits: isWhole ? 0 : 2,
+                })}`;
+              };
+
+              const normalizedPayments = paymentHistory.map((p, idx) => {
+                const rawStatus = String(p.status || p.payment_status || "PENDING").toUpperCase();
+                const normTokenStr = String(p.token_str || "").trim().toUpperCase();
+                const matchedBooking = allBookings.find((b) => {
+                  const bId = b.id ?? b.token_id ?? b.rawToken?.token_id ?? b.rawToken?.id;
+                  const bStr = String(b.tokenNumber || b.token_str || "").trim().toUpperCase();
+                  if (p.token_id != null && bId != null && String(bId) === String(p.token_id)) return true;
+                  if (normTokenStr && bStr && bStr === normTokenStr) {
+                    if (!p.shop_name || !b.shopName) return true;
+                    return String(b.shopName).trim().toLowerCase() === String(p.shop_name).trim().toLowerCase();
+                  }
+                  return false;
+                });
+                const bookingStatusUpper = String(matchedBooking?.status || "").toUpperCase();
+                const bookingCancelled = Boolean(matchedBooking && bookingStatusUpper.includes("CANCEL"));
+                const bookingInactive = Boolean(
+                  matchedBooking && !isActiveTokenStatus(matchedBooking.status)
+                );
+                const createdMs = p.created_at ? new Date(p.created_at).getTime() : NaN;
+                const isExpiredUnpaid =
+                  Number.isFinite(createdMs) && Date.now() - createdMs > 15 * 60 * 1000;
+
+                const isPaid = rawStatus === "PAID" || rawStatus === "CAPTURED" || rawStatus === "SUCCESS";
+                const isCancelled =
+                  !isPaid &&
+                  (bookingCancelled ||
+                    bookingInactive ||
+                    isExpiredUnpaid ||
+                    !p.razorpay_payment_id && (rawStatus === "FAILED" || rawStatus === "EXPIRED") ||
+                    rawStatus.includes("CANCEL") ||
+                    rawStatus === "FAILED" ||
+                    rawStatus === "ERROR" ||
+                    rawStatus === "EXPIRED");
+                const isPending = !isPaid && !isCancelled;
+
+                const statusLabel = isPaid ? "SUCCESS" : isCancelled ? "CANCELLED" : "PENDING";
+                const amountInr =
+                  p.amount_inr != null
+                    ? Number(p.amount_inr)
+                    : p.amount != null
+                    ? Number(p.amount) / 100
+                    : 0;
+                const serviceFee = (() => {
+                  const fromPay = Number(p.service_price ?? p.total_amount ?? p.total_fee);
+                  if (Number.isFinite(fromPay) && fromPay > 0) return fromPay;
+                  const fromBooking = Number(matchedBooking?.servicePrice);
+                  if (Number.isFinite(fromBooking) && fromBooking > 0) return fromBooking;
+                  return null;
+                })();
+                const dateLabel = p.created_at
+                  ? new Date(p.created_at).toLocaleString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "";
+                return {
+                  key: p.payment_id ?? p.id ?? p.order_id ?? idx,
+                  raw: p,
+                  rawStatus,
+                  statusLabel,
+                  isPaid,
+                  isFailed: isCancelled,
+                  isPending,
+                  amountInr: Number.isFinite(amountInr) ? amountInr : 0,
+                  serviceFee,
+                  currency: p.currency || "INR",
+                  shopName: p.shop_name || matchedBooking?.shopName || "QueueLess Booking",
+                  itemName: p.item_name || matchedBooking?.service || "Queue Service",
+                  tokenStr: p.token_str || matchedBooking?.tokenNumber || (p.token_id ? `#${p.token_id}` : ""),
+                  paymentId: p.razorpay_payment_id || "",
+                  orderId: p.order_id || "",
+                  dateLabel,
+                };
+              });
+
+              const paidRows = normalizedPayments.filter((x) => x.isPaid);
+              const pendingRows = normalizedPayments.filter((x) => x.isPending);
+              const cancelledRows = normalizedPayments.filter((x) => x.isFailed);
+              const totalPaidInr = paidRows.reduce((sum, x) => sum + x.amountInr, 0);
+
+              const visiblePayments = normalizedPayments.filter((x) => {
+                if (paymentFilter === "paid") return x.isPaid;
+                if (paymentFilter === "pending") return x.isPending;
+                if (paymentFilter === "failed") return x.isFailed;
+                return true;
+              });
+
+              const copyText = (val, label) => {
+                if (!val) return;
+                navigator.clipboard?.writeText(String(val)).then(
+                  () => showToast(`${label} copied!`, "success"),
+                  () => {}
+                );
+              };
+
+              return (
               <div style={{ maxWidth: "920px" }}>
-                <div className="ql-profile-bookings-head" style={{ marginBottom: "16px" }}>
-                  <h3 className="ql-profile-bookings-title" style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
-                    Payment History ({paymentHistory.length})
-                  </h3>
-                  <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
-                    Powered by Razorpay
+                <div className="ql-profile-bookings-head" style={{ marginBottom: "14px" }}>
+                  <div>
+                    <h3 className="ql-profile-bookings-title" style={{ fontSize: "17px", fontWeight: 800, color: "#0b192c", margin: 0 }}>
+                      Payment History ({normalizedPayments.length})
+                    </h3>
+                    <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+                      Verified Razorpay receipts &amp; 20% non-refundable advance records
+                    </div>
+                  </div>
+                  <span style={{ fontSize: "12px", color: "#059669", fontWeight: 600 }}>
+                    ● Auto-updating live
                   </span>
+                </div>
+
+                {/* Mini Summary Strip */}
+                {normalizedPayments.length > 0 && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                      gap: "12px",
+                      marginBottom: "16px",
+                    }}
+                  >
+                    <div className="ql-profile-stat-card" style={{ padding: "14px 16px" }}>
+                      <span>Total Paid Online</span>
+                      <strong style={{ color: "#16a34a" }}>{formatMoney(totalPaidInr)}</strong>
+                    </div>
+                    <div className="ql-profile-stat-card" style={{ padding: "14px 16px" }}>
+                      <span>Success</span>
+                      <strong style={{ color: "#16a34a" }}>{paidRows.length}</strong>
+                    </div>
+                    <div className="ql-profile-stat-card" style={{ padding: "14px 16px" }}>
+                      <span>Pending</span>
+                      <strong style={{ color: pendingRows.length > 0 ? "#d97706" : undefined }}>
+                        {pendingRows.length}
+                      </strong>
+                    </div>
+                    <div className="ql-profile-stat-card" style={{ padding: "14px 16px" }}>
+                      <span>Cancelled</span>
+                      <strong style={{ color: cancelledRows.length > 0 ? "#dc2626" : undefined }}>
+                        {cancelledRows.length}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
+                {/* Filter Pills */}
+                <div className="ql-profile-filter-pills" style={{ marginBottom: "14px" }}>
+                  {[
+                    { id: "all", label: `All (${normalizedPayments.length})` },
+                    { id: "paid", label: `Success (${paidRows.length})` },
+                    { id: "pending", label: `Pending (${pendingRows.length})` },
+                    { id: "failed", label: `Cancelled (${cancelledRows.length})` },
+                  ].map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      className={`ql-profile-filter-pill ${paymentFilter === pill.id ? "active" : ""}`}
+                      onClick={() => setPaymentFilter(pill.id)}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
                 </div>
 
                 {paymentsError && (
@@ -1516,75 +1698,211 @@ export function CustomerProfilePage() {
                   </div>
                 )}
 
-                {isPaymentsLoading ? (
+                {isPaymentsLoading && normalizedPayments.length === 0 ? (
                   <div className="ql-profile-empty-token-box" style={{ padding: "28px", borderRadius: "14px", background: "#f8fafc", border: "1px dashed #cbd5e1", textAlign: "center", color: "#64748b", fontSize: "14px" }}>
                     Loading payment history...
                   </div>
-                ) : paymentHistory.length === 0 ? (
+                ) : visiblePayments.length === 0 ? (
                   <div className="ql-profile-empty-token-box" style={{ padding: "32px 20px", borderRadius: "14px", background: "#f8fafc", border: "1px dashed #cbd5e1", textAlign: "center", color: "#64748b", fontSize: "14px" }}>
                     <p className="ql-profile-empty-token-title" style={{ margin: "0 0 8px", fontWeight: 600, color: "#0f172a" }}>
-                      No payments yet.
+                      {normalizedPayments.length === 0 ? "No payments yet." : "No matching payments found."}
                     </p>
                     <p style={{ margin: 0, fontSize: "13px" }}>
-                      Paid queue bookings will appear here with your Razorpay receipt details.
+                      {normalizedPayments.length === 0
+                        ? "Paid queue bookings will appear here with your full Razorpay receipt details."
+                        : "Try switching the filter pill above to see other payments."}
                     </p>
                   </div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                    {paymentHistory.map((p, idx) => {
-                      const rawStatus = String(p.status || p.payment_status || "PENDING").toUpperCase();
-                      const isPaidRow = rawStatus === "PAID" || rawStatus === "CAPTURED" || rawStatus === "SUCCESS";
-                      const isFailedRow = rawStatus === "FAILED" || rawStatus === "ERROR";
-                      const amountInr =
-                        p.amount_inr != null
-                          ? Number(p.amount_inr)
-                          : p.amount != null
-                          ? Number(p.amount) / 100
-                          : 0;
-                      const createdAtLabel = p.created_at
-                        ? new Date(p.created_at).toLocaleString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "";
-                      return (
-                        <div key={p.payment_id ?? p.id ?? p.order_id ?? idx} className="ql-profile-booking-card">
-                          <div className="ql-profile-booking-left">
-                            <div className="ql-profile-token-pill" style={{ minWidth: "56px", fontSize: "13px" }}>
-                              ₹{Number.isFinite(amountInr) ? amountInr.toLocaleString("en-IN") : "0"}
-                            </div>
-                            <div className="ql-profile-booking-details">
-                              <h4>{p.shop_name || "QueueLess Booking"}</h4>
-                              <p>
-                                <strong>{p.item_name || "Queue Service"}</strong>
-                                {p.token_str ? ` • Token ${p.token_str}` : ""}
-                              </p>
-                              <p style={{ marginTop: "3px", fontSize: "12px" }}>
-                                {p.razorpay_payment_id || p.order_id ? `Ref: ${p.razorpay_payment_id || p.order_id}` : ""}
-                                {createdAtLabel ? ` • ${createdAtLabel}` : ""}
-                              </p>
-                            </div>
+                    {visiblePayments.map((item) => (
+                      <div key={item.key} className="ql-profile-booking-card">
+                        <div className="ql-profile-booking-left">
+                          <div className="ql-profile-token-pill" style={{ minWidth: "70px", fontSize: "13.5px" }}>
+                            {formatMoney(item.amountInr)}
                           </div>
-
-                          <div className="ql-profile-booking-right">
-                            <span
-                              className={`ql-booking-status-badge ${
-                                isPaidRow ? "completed" : isFailedRow ? "cancelled" : "active"
-                              }`}
-                            >
-                              ● {isPaidRow ? "PAID" : rawStatus}
-                            </span>
+                          <div className="ql-profile-booking-details">
+                            <h4>{item.shopName}</h4>
+                            <p>
+                              <strong>{item.itemName}</strong>
+                              {item.tokenStr ? ` • Token ${item.tokenStr}` : ""}
+                              {item.serviceFee != null ? ` • Service Fee: ${formatMoney(item.serviceFee)}` : ""}
+                            </p>
+                            <p style={{ marginTop: "4px", fontSize: "12px", display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                              <span>Order Amount: <strong>{formatMoney(item.amountInr)}</strong></span>
+                              {item.paymentId && <span>Payment ID: <code>{item.paymentId}</code></span>}
+                              {!item.paymentId && item.orderId && <span>Order ID: <code>{item.orderId}</code></span>}
+                              {item.dateLabel && <span>📅 {item.dateLabel}</span>}
+                            </p>
+                            <p style={{ marginTop: "3px", fontSize: "11.5px", color: "#d97706" }}>
+                              20% non-refundable booking advance
+                            </p>
                           </div>
                         </div>
-                      );
-                    })}
+
+                        <div className="ql-profile-booking-right">
+                          <span
+                            className={`ql-booking-status-badge ${
+                              item.isPaid ? "completed" : item.isFailed ? "cancelled" : "pending"
+                            }`}
+                            style={
+                              item.isPending
+                                ? {
+                                    background: "rgba(245, 158, 11, 0.14)",
+                                    color: "#b45309",
+                                    border: "1px solid rgba(245, 158, 11, 0.35)",
+                                  }
+                                : undefined
+                            }
+                          >
+                            ● {item.statusLabel}
+                          </span>
+                          <div className="ql-profile-card-actions">
+                            <button
+                              type="button"
+                              className="ql-profile-mini-btn"
+                              onClick={() => setSelectedPaymentReceipt(item)}
+                            >
+                              Receipt Details
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Receipt Details Modal */}
+                {selectedPaymentReceipt && (
+                  <div
+                    className="ql-modal-backdrop"
+                    onClick={() => setSelectedPaymentReceipt(null)}
+                    style={{
+                      position: "fixed",
+                      inset: 0,
+                      zIndex: 1200,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "16px",
+                      background: "rgba(2, 6, 23, 0.6)",
+                    }}
+                  >
+                    <div
+                      className="ql-modal-card"
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        width: "100%",
+                        maxWidth: "460px",
+                        borderRadius: "16px",
+                        padding: "22px",
+                        background: "#ffffff",
+                        border: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                        <h3 className="ql-modal-title" style={{ margin: 0, fontSize: "17px", fontWeight: 800 }}>
+                          Payment Receipt
+                        </h3>
+                        <button
+                          type="button"
+                          className="ql-profile-mini-btn"
+                          onClick={() => setSelectedPaymentReceipt(null)}
+                        >
+                          Close
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "13px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                          <span style={{ color: "#64748b" }}>Status</span>
+                          <span
+                            className={`ql-booking-status-badge ${selectedPaymentReceipt.isPaid ? "completed" : selectedPaymentReceipt.isFailed ? "cancelled" : "pending"}`}
+                            style={
+                              selectedPaymentReceipt.isPending
+                                ? {
+                                    background: "rgba(245, 158, 11, 0.14)",
+                                    color: "#b45309",
+                                    border: "1px solid rgba(245, 158, 11, 0.35)",
+                                  }
+                                : undefined
+                            }
+                          >
+                            ● {selectedPaymentReceipt.statusLabel}
+                          </span>
+                        </div>
+                        {selectedPaymentReceipt.serviceFee != null && (
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                            <span style={{ color: "#64748b" }}>Total Service Fee</span>
+                            <strong>{formatMoney(selectedPaymentReceipt.serviceFee)}</strong>
+                          </div>
+                        )}
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                          <span style={{ color: "#64748b" }}>
+                            {selectedPaymentReceipt.isPaid ? "Amount Paid (Advance)" : "Order Amount (Advance)"}
+                          </span>
+                          <strong>{formatMoney(selectedPaymentReceipt.amountInr)} ({selectedPaymentReceipt.currency})</strong>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                          <span style={{ color: "#64748b" }}>Shop</span>
+                          <strong style={{ textAlign: "right" }}>{selectedPaymentReceipt.shopName}</strong>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                          <span style={{ color: "#64748b" }}>Service</span>
+                          <strong style={{ textAlign: "right" }}>{selectedPaymentReceipt.itemName}</strong>
+                        </div>
+                        {selectedPaymentReceipt.tokenStr && (
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                            <span style={{ color: "#64748b" }}>Token</span>
+                            <strong>{selectedPaymentReceipt.tokenStr}</strong>
+                          </div>
+                        )}
+                        {selectedPaymentReceipt.dateLabel && (
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                            <span style={{ color: "#64748b" }}>Date &amp; Time</span>
+                            <strong>{selectedPaymentReceipt.dateLabel}</strong>
+                          </div>
+                        )}
+                        {selectedPaymentReceipt.paymentId && (
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", paddingTop: "8px", borderTop: "1px dashed #cbd5e1" }}>
+                            <div>
+                              <div style={{ fontSize: "11px", color: "#64748b" }}>Razorpay Payment ID</div>
+                              <code style={{ fontSize: "12px" }}>{selectedPaymentReceipt.paymentId}</code>
+                            </div>
+                            <button
+                              type="button"
+                              className="ql-profile-mini-btn"
+                              onClick={() => copyText(selectedPaymentReceipt.paymentId, "Payment ID")}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        )}
+                        {selectedPaymentReceipt.orderId && (
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                            <div>
+                              <div style={{ fontSize: "11px", color: "#64748b" }}>Razorpay Order ID</div>
+                              <code style={{ fontSize: "12px" }}>{selectedPaymentReceipt.orderId}</code>
+                            </div>
+                            <button
+                              type="button"
+                              className="ql-profile-mini-btn"
+                              onClick={() => copyText(selectedPaymentReceipt.orderId, "Order ID")}
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        )}
+                        <div style={{ marginTop: "6px", padding: "10px 12px", borderRadius: "10px", fontSize: "12px", background: "rgba(245, 158, 11, 0.12)", border: "1px solid rgba(251, 191, 36, 0.35)", color: "#b45309" }}>
+                          Note: This 20% booking advance is non-refundable. Remaining 80% is paid at the shop counter.
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* TAB 3: Turn Alerts */}
             {activeTab === "notifications" && (
