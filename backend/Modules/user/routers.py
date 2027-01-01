@@ -16,6 +16,7 @@ from Library.Notification.tasks import (
     notify_ticket_cancelled,
 )
 from Library.Security.gatekeeper import require_active_user
+from Modules.subscription.guards import check_daily_token_limit
 from .models import (
     UpdateUserRequest,
     JoinQueueRequest,
@@ -86,6 +87,10 @@ def customer_join_queue(
     background_tasks: BackgroundTasks,
     user_id: int = Depends(require_active_user)
 ):
+    allowed, reason = check_daily_token_limit(data.shop_id, data.booking_date)
+    if not allowed:
+        raise HTTPException(status_code=403, detail=reason)
+
     payload = data.model_dump()
     payload["user_id"] = user_id
     response = join_queue(payload)

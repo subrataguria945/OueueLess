@@ -12,6 +12,11 @@ from Library.Notification.tasks import (
     notify_token_status_changed,
 )
 from Library.Security.gatekeeper import require_active_user
+from Modules.subscription.guards import (
+    check_combo_access,
+    check_daily_token_limit,
+    check_staff_limit,
+)
 from .models import (
     CreateShopRequest,
     UpdateShopRequest,
@@ -324,6 +329,10 @@ def issue_walkin_token_route(
     shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
+    allowed, reason = check_daily_token_limit(shop_id)
+    if not allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
     response = issue_walkin_token(
         user_id=user_id,
         shop_id=shop_id,
@@ -657,6 +666,10 @@ def add_shop_staff_route(
     shop_id: int = Path(..., gt=0),
     owner_user_id: int = Depends(require_active_user),
 ):
+    allowed, reason = check_staff_limit(shop_id)
+    if not allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
     response = add_shop_staff(
         owner_user_id=owner_user_id,
         shop_id=shop_id,
@@ -779,6 +792,10 @@ def add_shop_combo_route(
     shop_id: int = Path(..., gt=0),
     user_id: int = Depends(require_active_user),
 ):
+    allowed, reason = check_combo_access(shop_id)
+    if not allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
     response = add_shop_combo(
         user_id=user_id,
         shop_id=shop_id,
