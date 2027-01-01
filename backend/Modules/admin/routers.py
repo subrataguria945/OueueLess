@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Path, HTTPException, status
+from fastapi import APIRouter, Depends, Path, Query, HTTPException, status
 from Library.Security.gatekeeper import require_admin
 from Modules.Pagination.schemas import PaginationParams
 from .models import (
@@ -9,6 +9,8 @@ from .models import (
     UpdateOwner,
     UpdateUser,
     DashboardStats,
+    CreateSubscriptionPlanRequest,
+    UpdateSubscriptionPlanRequest,
 )
 from .database import get_dashboard_stats
 from .utility import (
@@ -18,6 +20,9 @@ from .utility import (
     get_shops_list,
     get_owners_list,
     get_users_list,
+    list_subscription_plans,
+    create_subscription_plan,
+    update_subscription_plan,
 )
 
 router = APIRouter()
@@ -122,4 +127,44 @@ def read_dashboard_stats(_: int = Depends(require_admin)):
         )
 
     return stats
+
+
+@router.get("/subscription-plans")
+def get_subscription_plans_route(
+    include_inactive: bool = Query(default=True),
+    _: int = Depends(require_admin),
+):
+    return list_subscription_plans(include_inactive=include_inactive)
+
+
+@router.post("/subscription-plans", status_code=status.HTTP_201_CREATED)
+def create_subscription_plan_route(
+    data: CreateSubscriptionPlanRequest,
+    _: int = Depends(require_admin),
+):
+    response = create_subscription_plan(data.model_dump())
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to create subscription plan."),
+        )
+    return response
+
+
+@router.patch("/subscription-plans/{plan_id}")
+def update_subscription_plan_route(
+    data: UpdateSubscriptionPlanRequest,
+    plan_id: int = Path(..., gt=0),
+    _: int = Depends(require_admin),
+):
+    response = update_subscription_plan(
+        plan_id=plan_id,
+        updates=data.model_dump(exclude_unset=True),
+    )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to update subscription plan."),
+        )
+    return response
 
