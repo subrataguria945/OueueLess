@@ -363,3 +363,160 @@ def get_dashboard_stats():
                 (1,),
             )
             return cur.fetchone()
+
+
+_PLAN_COLUMNS = """
+    plan_id,
+    plan_name,
+    description,
+    price,
+    duration_days,
+    max_shops,
+    max_staff_per_shop,
+    max_daily_tokens,
+    has_backup,
+    has_combos,
+    has_online_payments,
+    has_email_notifications,
+    has_web_push,
+    analytics_level,
+    is_popular,
+    is_active,
+    display_order,
+    created_at,
+    updated_at
+"""
+
+
+def _serialize_plan(row: dict) -> dict:
+    return {
+        **row,
+        "price": float(row["price"]) if row.get("price") is not None else 0.0,
+        "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+        "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else None,
+    }
+
+
+def get_subscription_plans_indb(include_inactive: bool = True) -> list[dict]:
+    where = "" if include_inactive else "WHERE is_active = TRUE"
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT {_PLAN_COLUMNS}
+                FROM public.subscription_plans
+                {where}
+                ORDER BY display_order ASC, plan_id ASC
+                """
+            )
+            return [_serialize_plan(r) for r in cur.fetchall()]
+
+
+def create_subscription_plan_indb(data: dict) -> dict:
+    try:
+        with get_connection() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    f"""
+                    INSERT INTO public.subscription_plans (
+                        plan_name, description, price, duration_days, max_shops,
+                        max_staff_per_shop, max_daily_tokens, has_backup, has_combos,
+                        has_online_payments, has_email_notifications, has_web_push,
+                        analytics_level, is_popular, is_active, display_order
+                    )
+                    VALUES (
+                        %(plan_name)s, %(description)s, %(price)s, %(duration_days)s, %(max_shops)s,
+                        %(max_staff_per_shop)s, %(max_daily_tokens)s, %(has_backup)s, %(has_combos)s,
+                        %(has_online_payments)s, %(has_email_notifications)s, %(has_web_push)s,
+                        %(analytics_level)s, %(is_popular)s, %(is_active)s, %(display_order)s
+                    )
+                    RETURNING {_PLAN_COLUMNS}
+                    """,
+                    data,
+                )
+                row = cur.fetchone()
+                conn.commit()
+                return {
+                    "status": 201,
+                    "message": "Subscription plan created successfully.",
+                    "data": _serialize_plan(row),
+                }
+    except psycopg.errors.UniqueViolation:
+        return {
+            "status": 409,
+            "message": f"Subscription plan '{data.get('plan_name')}' already exists.",
+        }
+    except psycopg.Error as exc:
+        print(f"Error creating subscription plan: {exc}")
+        return {
+            "status": 500,
+            "message": "Database error while creating subscription plan.",
+        }
+
+
+def update_subscription_plan_indb(plan_id: int, updates: dict) -> dict:
+    allowed_fields = {
+        "plan_name",
+        "description",
+        "price",
+        "duration_days",
+        "max_shops",
+        "max_staff_per_shop",
+        "max_daily_tokens",
+        "has_backup",
+        "has_combos",
+        "has_online_payments",
+        "has_email_notifications",
+        "has_web_push",
+        "analytics_level",
+        "is_popular",
+        "is_active",
+        "display_order",
+    }
+    filtered = {k: v for k, v in updates.items() if k in allowed_fields}
+    if not filtered:
+        return {
+            "status": 400,
+            "message": "No valid fields provided to update.",
+        }
+
+    set_clauses = [f"{col} = %({col})s" for col in filtered]
+    set_clauses.append("updated_at = NOW()")
+    params = {**filtered, "plan_id": plan_id}
+
+    try:
+        with get_connection() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    f"""
+                    UPDATE public.subscription_plans
+                    SET {', '.join(set_clauses)}
+                    WHERE plan_id = %(plan_id)s
+                    RETURNING {_PLAN_COLUMNS}
+                    """,
+                    params,
+                )
+                row = cur.fetchone()
+                if not row:
+                    conn.rollback()
+                    return {
+                        "status": 404,
+                        "message": "Subscription plan not found.",
+                    }
+                conn.commit()
+                return {
+                    "status": 200,
+                    "message": "Subscription plan updated successfully.",
+                    "data": _serialize_plan(row),
+                }
+    except psycopg.errors.UniqueViolation:
+        return {
+            "status": 409,
+            "message": f"Subscription plan '{filtered.get('plan_name')}' already exists.",
+        }
+    except psycopg.Error as exc:
+        print(f"Error updating subscription plan: {exc}")
+        return {
+            "status": 500,
+            "message": "Database error while updating subscription plan.",
+        }

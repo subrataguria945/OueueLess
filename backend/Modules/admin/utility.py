@@ -1,7 +1,19 @@
 import secrets
 from Library.Notification.email import send_owner_invite_email
 from Library.Security.JWT import generate_owner_invite_token
-from .database import insert_owner_indb , update_owner_indb , update_user_indb , update_owner_status_indb , update_user_status_indb,get_all_owners_details,get_all_users_details, get_all_shop_details
+from .database import (
+    insert_owner_indb,
+    update_owner_indb,
+    update_user_indb,
+    update_owner_status_indb,
+    update_user_status_indb,
+    get_all_owners_details,
+    get_all_users_details,
+    get_all_shop_details,
+    get_subscription_plans_indb,
+    create_subscription_plan_indb,
+    update_subscription_plan_indb,
+)
 from Modules.Pagination.utility import create_pagination_meta
 
 
@@ -193,4 +205,43 @@ def get_users_list(admin_id: int, page: int, limit: int | None):
         "owners": response["owners"],
         "users": response["users"],
         "pagination": pagination
+    }
+
+
+def list_subscription_plans(include_inactive: bool = True) -> dict:
+    plans = get_subscription_plans_indb(include_inactive=include_inactive)
+    return {
+        "status": "success",
+        "message": "Subscription plans fetched successfully",
+        "data": plans,
+    }
+
+
+def create_subscription_plan(data: dict) -> dict:
+    response = create_subscription_plan_indb(data)
+    if response.get("status") == 201:
+        return {
+            "status": "success",
+            "message": response["message"],
+            "data": response["data"],
+        }
+    return {
+        "status": "failed",
+        "status_code": response.get("status", 400),
+        "message": response.get("message", "Failed to create subscription plan."),
+    }
+
+
+def update_subscription_plan(plan_id: int, updates: dict) -> dict:
+    response = update_subscription_plan_indb(plan_id, updates)
+    if response.get("status") == 200:
+        return {
+            "status": "success",
+            "message": response["message"],
+            "data": response["data"],
+        }
+    return {
+        "status": "failed",
+        "status_code": response.get("status", 400),
+        "message": response.get("message", "Failed to update subscription plan."),
     }
