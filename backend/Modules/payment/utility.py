@@ -5,6 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal
 import razorpay
 from dotenv import load_dotenv
 
+from Modules.subscription.guards import check_online_payment_access
 from .database import (
     create_payment_record_indb,
     get_payment_by_order_id_indb,
@@ -82,6 +83,14 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
             "status": "failed",
             "status_code": 409,
             "message": "This token has already been paid.",
+        }
+
+    allowed, reason = check_online_payment_access(ctx["shop_id"])
+    if not allowed:
+        return {
+            "status": "failed",
+            "status_code": 403,
+            "message": reason,
         }
 
     amount_inr: Decimal = ctx["amount"]
