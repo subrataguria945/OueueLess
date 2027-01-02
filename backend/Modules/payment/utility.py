@@ -8,11 +8,11 @@ from dotenv import load_dotenv
 from Modules.subscription.guards import check_online_payment_access
 from .database import (
     create_payment_record_indb,
+    get_paid_amount_for_token_indb,
     get_payment_by_order_id_indb,
     get_payments_for_token_indb,
     get_token_payment_context_indb,
     get_user_payments_indb,
-    has_paid_payment_for_token_indb,
     update_payment_status_indb,
     user_can_view_shop_payments_indb,
 )
@@ -46,7 +46,11 @@ def verify_razorpay_signature(
     return hmac.compare_digest(generated, razorpay_signature)
 
 
-def create_payment_order(user_id: int, token_id: int) -> dict:
+def create_payment_order(
+    user_id: int,
+    token_id: int,
+    payment_type: str = "FULL",
+) -> dict:
     client = _get_razorpay_client()
     key_id, _ = _get_razorpay_credentials()
     if client is None or not key_id:
@@ -78,13 +82,6 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
             "message": "Cannot pay for a cancelled token.",
         }
 
-    if has_paid_payment_for_token_indb(token_id):
-        return {
-            "status": "failed",
-            "status_code": 409,
-            "message": "This token has already been paid.",
-        }
-
     allowed, reason = check_online_payment_access(ctx["shop_id"])
     if not allowed:
         return {
@@ -93,15 +90,60 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
             "message": reason,
         }
 
-    amount_inr: Decimal = ctx["amount"]
-    if amount_inr <= Decimal("0"):
+    total_price: Decimal = ctx["amount"]
+    if total_price <= Decimal("0"):
         return {
             "status": "failed",
             "status_code": 400,
             "message": "This service/combo has a zero price and does not require online payment.",
         }
 
-    amount_paise = int((amount_inr * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    already_paid = get_paid_amount_for_token_indb(token_id)
+    due_amount = max(total_price - already_paid, Decimal("0.00"))
+    advance_percent = ctx.get("advance_percent", 0)
+
+    if due_amount <= Decimal("0"):
+        return {
+            "status": "failed",
+            "status_code": 409,
+            "message": "This token has already been fully paid.",
+        }
+
+    if payment_type == "ADVANCE":
+        if already_paid > Decimal("0"):
+            return {
+                "status": "failed",
+                "status_code": 409,
+                "message": "Advance payment already received. Use payment_type='BALANCE' to pay the remaining amount.",
+            }
+        if advance_percent <= 0:
+            return {
+                "status": "failed",
+                "status_code": 400,
+                "message": "This shop does not offer advance payments. Use payment_type='FULL'.",
+            }
+        charge_inr = (
+            (total_price * Decimal(advance_percent) / Decimal("100"))
+            .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        )
+    elif payment_type == "BALANCE":
+        if already_paid <= Decimal("0"):
+            return {
+                "status": "failed",
+                "status_code": 400,
+                "message": "No advance payment found. Use payment_type='FULL' or 'ADVANCE'.",
+            }
+        charge_inr = due_amount
+    else:  # FULL
+        if already_paid > Decimal("0"):
+            return {
+                "status": "failed",
+                "status_code": 409,
+                "message": "Partial payment already received. Use payment_type='BALANCE' to pay the remaining amount.",
+            }
+        charge_inr = total_price
+
+    amount_paise = int((charge_inr * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     if amount_paise < 100:
         return {
             "status": "failed",
@@ -114,12 +156,13 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
             data={
                 "amount": amount_paise,
                 "currency": "INR",
-                "receipt": f"ql_token_{token_id}",
+                "receipt": f"ql_token_{token_id}_{payment_type.lower()}",
                 "notes": {
                     "token_id": str(token_id),
                     "token_str": ctx["token_str"],
                     "shop_id": str(ctx["shop_id"]),
                     "user_id": str(user_id),
+                    "payment_type": payment_type,
                 },
             }
         )
@@ -135,9 +178,10 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
         token_id=token_id,
         user_id=user_id,
         shop_id=ctx["shop_id"],
-        amount=amount_inr,
+        amount=charge_inr,
         currency="INR",
         razorpay_order_id=order_id,
+        payment_type=payment_type,
     )
 
     return {
@@ -146,8 +190,13 @@ def create_payment_order(user_id: int, token_id: int) -> dict:
         "data": {
             "payment_id": record["payment_id"],
             "order_id": order_id,
+            "payment_type": payment_type,
             "amount": amount_paise,
-            "amount_inr": float(amount_inr),
+            "amount_inr": float(charge_inr),
+            "total_price": float(total_price),
+            "already_paid": float(already_paid),
+            "due_after_payment": float(max(due_amount - charge_inr, Decimal("0.00"))),
+            "advance_percent": advance_percent,
             "currency": "INR",
             "key_id": key_id,
             "token_id": token_id,
@@ -246,11 +295,27 @@ def get_token_payments(user_id: int, token_id: int) -> dict:
         }
 
     payments = get_payments_for_token_indb(token_id)
+    total_price: Decimal = ctx["amount"]
+    paid_amount = sum(
+        (Decimal(str(p["amount"])) for p in payments if p["status"] == "PAID"),
+        Decimal("0.00"),
+    )
+    due_amount = max(total_price - paid_amount, Decimal("0.00"))
+    if paid_amount > Decimal("0.00"):
+        payment_status = "PAID" if due_amount <= Decimal("0.00") else "PARTIAL"
+    else:
+        payment_status = payments[0]["status"] if payments else "UNPAID"
+
     return {
         "status": "success",
         "data": {
             "token_id": token_id,
-            "is_paid": any(p["status"] == "PAID" for p in payments),
+            "is_paid": payment_status == "PAID",
+            "payment_status": payment_status,
+            "advance_percent": ctx.get("advance_percent", 0),
+            "total_price": float(total_price),
+            "paid_amount": float(paid_amount),
+            "due_amount": float(due_amount),
             "payments": payments,
         },
     }

@@ -1,11 +1,12 @@
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from Library.Security.gatekeeper import require_active_user
 from .models import CreateSubscriptionOrderRequest, VerifySubscriptionPaymentRequest
 from .utility import (
     create_subscription_order,
     get_owner_subscription,
+    get_owner_subscription_history,
     get_public_plans,
     verify_subscription_payment,
 )
@@ -85,3 +86,29 @@ def verify_subscription_payment_route(
             detail=response.get("message", "Subscription verification failed."),
         )
     return response
+
+
+@owner_router.get("/history")
+def get_my_subscription_history_route(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user_id: int = Depends(require_active_user),
+):
+    try:
+        response = get_owner_subscription_history(
+            user_id=user_id,
+            limit=limit,
+            offset=offset,
+        )
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch subscription history.",
+        ) from exc
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to fetch subscription history."),
+        )
+    return response
+
