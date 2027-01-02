@@ -306,3 +306,26 @@ class UpdateComboRequest(BaseModel):
 
 class CloudinarySignatureRequest(BaseModel):
     folder_suffix: str | None = Field(default="combos", max_length=60, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+class CreateSalaryRequest(BaseModel):
+    salary_month: str = Field(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    bonus: Decimal = Field(default=Decimal("0.00"), ge=0)
+    deduction: Decimal = Field(default=Decimal("0.00"), ge=0)
+    payment_method: Literal["CASH", "UPI", "BANK_TRANSFER", "OTHER"] = "CASH"
+    status: Literal["PENDING", "PAID"] = "PENDING"
+    reference_note: str | None = None
+
+
+class UpdateSalaryRequest(BaseModel):
+    bonus: Decimal | None = Field(default=None, ge=0)
+    deduction: Decimal | None = Field(default=None, ge=0)
+    payment_method: Literal["CASH", "UPI", "BANK_TRANSFER", "OTHER"] | None = None
+    status: Literal["PENDING", "PAID"] | None = None
+    reference_note: str | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one field must be provided to update.")
+        return self

@@ -3,6 +3,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Path, Depends, HTTPExcepti
 
 from Library.Notification.tasks import (
     notify_counter_assigned,
+    notify_salary_paid,
     notify_service_completed,
     notify_shop_created,
     notify_shop_deactivated,
@@ -34,6 +35,8 @@ from .models import (
     CreateCounterRequest,
     AddStaffRequest,
     UpdateStaffRequest,
+    CreateSalaryRequest,
+    UpdateSalaryRequest,
     CreateComboRequest,
     UpdateComboRequest,
     CloudinarySignatureRequest,
@@ -1016,3 +1019,100 @@ def get_shop_payments_route(
         shop_id=shop_id,
         search=search,
     )
+
+
+@router.get("/{shop_id}/staff/salaries")
+def get_shop_staff_salaries_route(
+    shop_id: int = Path(..., gt=0),
+    month: str = Query(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+    user_id: int = Depends(require_active_user),
+):
+    from .salary import get_shop_staff_salaries, user_can_manage_shop_salaries
+
+    if not user_can_manage_shop_salaries(user_id=user_id, shop_id=shop_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the shop owner or admin can view staff salaries.",
+        )
+
+    return get_shop_staff_salaries(shop_id=shop_id, salary_month=month)
+
+
+@router.post("/{shop_id}/staff/{staff_id}/salaries", status_code=status.HTTP_201_CREATED)
+def create_staff_salary_route(
+    data: CreateSalaryRequest,
+    background_tasks: BackgroundTasks,
+    shop_id: int = Path(..., gt=0),
+    staff_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    from .salary import create_staff_salary_record, user_can_manage_shop_salaries
+
+    if not user_can_manage_shop_salaries(user_id=user_id, shop_id=shop_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the shop owner or admin can record staff salaries.",
+        )
+
+    response = create_staff_salary_record(
+        shop_id=shop_id,
+        staff_id=staff_id,
+        paid_by_user_id=user_id,
+        data=data.model_dump(),
+    )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to create salary record."),
+        )
+
+    sal = response["data"]
+    if sal.get("status") == "PAID" and sal.get("staff_user_id"):
+        background_tasks.add_task(
+            notify_salary_paid,
+            sal["staff_user_id"],
+            sal.get("shop_name", "Shop"),
+            sal["salary_month"],
+            sal["net_amount"],
+        )
+    return response
+
+
+@router.patch("/{shop_id}/staff/salaries/{salary_payment_id}")
+def update_staff_salary_route(
+    data: UpdateSalaryRequest,
+    background_tasks: BackgroundTasks,
+    shop_id: int = Path(..., gt=0),
+    salary_payment_id: int = Path(..., gt=0),
+    user_id: int = Depends(require_active_user),
+):
+    from .salary import update_staff_salary_record, user_can_manage_shop_salaries
+
+    if not user_can_manage_shop_salaries(user_id=user_id, shop_id=shop_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the shop owner or admin can update staff salaries.",
+        )
+
+    response = update_staff_salary_record(
+        shop_id=shop_id,
+        salary_payment_id=salary_payment_id,
+        paid_by_user_id=user_id,
+        updates=data.model_dump(exclude_unset=True),
+    )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 400),
+            detail=response.get("message", "Failed to update salary record."),
+        )
+
+    sal = response["data"]
+    if sal.get("newly_paid") and sal.get("staff_user_id"):
+        background_tasks.add_task(
+            notify_salary_paid,
+            sal["staff_user_id"],
+            sal.get("shop_name", "Shop"),
+            sal["salary_month"],
+            sal["net_amount"],
+        )
+    return response
