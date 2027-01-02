@@ -12,6 +12,11 @@ from Library.Notification.tasks import (
     notify_token_status_changed,
 )
 from Library.Security.gatekeeper import require_active_user
+from Modules.payment.database import attach_payment_info_to_tokens
+from .database import (
+    attach_advance_percent_to_shops,
+    set_shop_advance_percent_indb,
+)
 from Modules.subscription.guards import (
     check_combo_access,
     check_daily_token_limit,
@@ -81,10 +86,13 @@ def create_shop_route(
         )
 
     if result["status_code"] == 1:
+        if data.advance_percent:
+            set_shop_advance_percent_indb(result["shop_id"], data.advance_percent)
         background_tasks.add_task(notify_shop_created, result["shop_id"], user_id)
         return {
             "status": "success",
             "shop_id": result["shop_id"],
+            "advance_percent": data.advance_percent,
             "message": result["message"],
         }
 
@@ -127,6 +135,8 @@ def update_shop_route(
         )
 
     if result["status_code"] == 1:
+        if data.advance_percent is not None:
+            set_shop_advance_percent_indb(shop_id, data.advance_percent)
         return {
             "status": "success",
             "message": result["message"],
@@ -292,6 +302,9 @@ def get_nearby_shops_route(
             detail=response.get("message", "Unable to fetch nearby shops."),
         )
 
+    if isinstance(response.get("data"), list):
+        attach_advance_percent_to_shops(response["data"])
+
     return {
         "status": "success",
         "message": response["message"],
@@ -319,6 +332,9 @@ def get_shop_by_id_route(shop_id: int = Path(..., gt=0)):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=response.get("message", "Internal server error")
         )
+
+    if isinstance(response.get("data"), dict):
+        attach_advance_percent_to_shops([response["data"]])
 
     return response
 
@@ -396,6 +412,15 @@ def get_tokens_by_shop_id_route(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=response.get("message", "Internal server error"),
         )
+
+    tokens_data = response.get("data")
+    if isinstance(tokens_data, list):
+        attach_payment_info_to_tokens(tokens_data)
+    elif isinstance(tokens_data, dict):
+        if isinstance(tokens_data.get("tokens"), list):
+            attach_payment_info_to_tokens(tokens_data["tokens"])
+        elif isinstance(tokens_data.get("data"), list):
+            attach_payment_info_to_tokens(tokens_data["data"])
 
     return response
 
@@ -498,6 +523,10 @@ def call_next_token_route(
     res_data = response.get("data") or {}
     if res_data.get("has_next"):
         called_token_id = (res_data.get("token") or {}).get("token_id") or res_data.get("token_id")
+        if isinstance(res_data.get("token"), dict):
+            attach_payment_info_to_tokens([res_data["token"]])
+        elif res_data.get("token_id"):
+            attach_payment_info_to_tokens([res_data])
         if called_token_id:
             background_tasks.add_task(notify_token_called, called_token_id)
 
@@ -960,3 +989,30 @@ def get_shop_public_staff_route(
         "message": response["message"],
         "data": response["data"],
     }
+
+
+@router.get("/{shop_id}/payments")
+def get_shop_payments_route(
+    shop_id: int = Path(..., gt=0),
+    status_filter: str | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    user_id: int = Depends(require_active_user),
+):
+    from Modules.admin.utility import get_admin_payments_list
+    from Modules.payment.database import user_can_view_shop_payments_indb
+
+    if not user_can_view_shop_payments_indb(user_id=user_id, shop_id=shop_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to view payments for this shop.",
+        )
+
+    return get_admin_payments_list(
+        page=page,
+        limit=limit,
+        status=status_filter,
+        shop_id=shop_id,
+        search=search,
+    )

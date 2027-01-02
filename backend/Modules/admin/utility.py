@@ -17,6 +17,7 @@ from .database import (
     get_admin_payments_indb,
     user_exists_indb,
 )
+from Modules.payment.database import attach_payment_info_to_tokens
 from Modules.Pagination.utility import create_pagination_meta
 
 
@@ -268,6 +269,7 @@ def get_admin_tokens_list(
         token_date=token_date,
         search=search,
     )
+    attach_payment_info_to_tokens(response["tokens"])
     pagination = create_pagination_meta(
         page=page,
         limit=effective_limit,

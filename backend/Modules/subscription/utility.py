@@ -11,6 +11,7 @@ from .database import (
     get_active_plans_indb,
     get_owner_active_plan_indb,
     get_owner_id_by_user_id_indb,
+    get_owner_subscription_history_indb,
     get_owner_usage_indb,
     get_plan_by_id_indb,
     get_subscription_by_order_id_indb,
@@ -214,4 +215,26 @@ def verify_subscription_payment(
         "status": "success",
         "message": f"{activated['plan_name']} plan activated successfully.",
         "data": activated,
+    }
+
+
+def get_owner_subscription_history(
+    user_id: int,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    owner_id = get_owner_id_by_user_id_indb(user_id)
+    if not owner_id:
+        return {
+            "status": "failed",
+            "status_code": 403,
+            "message": "An active owner account is required.",
+        }
+    return {
+        "status": "success",
+        "data": get_owner_subscription_history_indb(
+            owner_id=owner_id,
+            limit=limit,
+            offset=offset,
+        ),
     }

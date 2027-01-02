@@ -45,6 +45,7 @@ class CreateShopRequest(BaseModel):
     operating_hours: OperatingHours | None = None
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
+    advance_percent: int = Field(default=0, ge=0, le=100)
 
 class UpdateShopRequest(BaseModel):
     shop_name: str | None = None
@@ -61,6 +62,7 @@ class UpdateShopRequest(BaseModel):
     operating_hours: OperatingHours | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    advance_percent: int | None = Field(default=None, ge=0, le=100)
 
 #Shop details model
 class ShopDetail(BaseModel):
@@ -80,6 +82,7 @@ class ShopDetail(BaseModel):
     operating_hours: OperatingHours | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    advance_percent: int = Field(default=0, ge=0, le=100)
 
 
 

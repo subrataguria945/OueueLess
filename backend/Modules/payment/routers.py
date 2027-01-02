@@ -20,7 +20,11 @@ def create_payment_order_route(
     user_id: int = Depends(require_active_user),
 ):
     try:
-        response = create_payment_order(user_id=user_id, token_id=data.token_id)
+        response = create_payment_order(
+            user_id=user_id,
+            token_id=data.token_id,
+            payment_type=data.payment_type,
+        )
     except psycopg.Error as exc:
         raise HTTPException(
             status_code=500,

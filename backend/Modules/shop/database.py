@@ -1519,3 +1519,45 @@ def get_nearby_shops_indb(
             "error": "DATABASE_ERROR",
             "message": "Unable to fetch nearby shops.",
         }
+
+
+def set_shop_advance_percent_indb(shop_id: int, advance_percent: int) -> None:
+    with get_connection() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE public.shops
+                SET advance_percent = %s, updatedat = NOW()
+                WHERE shopid = %s
+                """,
+                (advance_percent, shop_id),
+            )
+            con.commit()
+
+
+def attach_advance_percent_to_shops(shops: list[dict]) -> list[dict]:
+    if not shops:
+        return shops
+    shop_ids = [
+        s.get("shop_id") or s.get("shopid")
+        for s in shops
+        if isinstance(s, dict) and (s.get("shop_id") or s.get("shopid")) is not None
+    ]
+    if not shop_ids:
+        return shops
+
+    with get_connection() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                "SELECT shopid, advance_percent FROM public.shops WHERE shopid = ANY(%s)",
+                (shop_ids,),
+            )
+            mapping = {row[0]: int(row[1]) for row in cur.fetchall()}
+
+    for s in shops:
+        if not isinstance(s, dict):
+            continue
+        sid = s.get("shop_id") or s.get("shopid")
+        if sid is not None:
+            s["advance_percent"] = mapping.get(sid, 0)
+    return shops

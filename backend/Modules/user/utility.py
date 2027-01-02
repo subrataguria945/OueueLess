@@ -1,3 +1,4 @@
+from Modules.payment.database import attach_payment_info_to_tokens
 from .database import (
     update_user_indb,
     join_queue_indb,
@@ -116,6 +117,7 @@ def get_user_tokens(input: dict):
             },
         }
 
+    attach_payment_info_to_tokens(rows)
     last = rows[-1]
     next_cursor = None
 
@@ -173,9 +175,12 @@ def get_user_profile(user_id: int):
 def get_user_token_by_id(user_id: int, token_id: int):
     response = get_user_token_by_id_indb(user_id, token_id)
     if response.get("status") == 200:
+        token_data = response["data"]
+        if isinstance(token_data, dict):
+            attach_payment_info_to_tokens([token_data])
         return {
             "status": "success",
-            "data": response["data"],
+            "data": token_data,
         }
     return {
         "status": "failed",

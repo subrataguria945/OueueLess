@@ -413,3 +413,60 @@ def mark_subscription_failed_indb(
                 (razorpay_payment_id, razorpay_signature, razorpay_order_id),
             )
             conn.commit()
+
+
+def get_owner_subscription_history_indb(
+    owner_id: int,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS total FROM public.owner_subscriptions WHERE owner_id = %s",
+                (owner_id,),
+            )
+            total = cur.fetchone()["total"]
+
+            cur.execute(
+                """
+                SELECT
+                    os.subscription_id,
+                    os.plan_id,
+                    sp.plan_name,
+                    os.status,
+                    os.amount_paid,
+                    os.currency,
+                    os.starts_at,
+                    os.ends_at,
+                    os.razorpay_order_id,
+                    os.razorpay_payment_id,
+                    os.created_at,
+                    os.updated_at
+                FROM public.owner_subscriptions os
+                JOIN public.subscription_plans sp ON sp.plan_id = os.plan_id
+                WHERE os.owner_id = %s
+                ORDER BY os.created_at DESC, os.subscription_id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (owner_id, limit, offset),
+            )
+            rows = cur.fetchall()
+
+    history = [
+        {
+            **r,
+            "amount_paid": float(r["amount_paid"]) if r.get("amount_paid") is not None else 0.0,
+            "starts_at": r["starts_at"].isoformat() if r.get("starts_at") else None,
+            "ends_at": r["ends_at"].isoformat() if r.get("ends_at") else None,
+            "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+            "updated_at": r["updated_at"].isoformat() if r.get("updated_at") else None,
+        }
+        for r in rows
+    ]
+    return {
+        "history": history,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
