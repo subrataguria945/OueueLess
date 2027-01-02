@@ -309,3 +309,20 @@ def unsubscribe_push_route(
             status_code=500,
             detail="Failed to remove push subscription",
         ) from exc
+
+
+@router.get("/my-salaries")
+def get_my_salaries_route(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user_id: int = Depends(require_active_user),
+):
+    from Modules.shop.salary import get_my_salaries
+
+    try:
+        return get_my_salaries(user_id=user_id, limit=limit, offset=offset)
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch salary history",
+        ) from exc

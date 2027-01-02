@@ -397,3 +397,34 @@ def notify_payment_success(token_id: int, amount_inr: float | None = None) -> No
         )
     except Exception as exc:
         print(f"[Notification Task] notify_payment_success failed for token_id={token_id}: {exc}")
+
+
+def notify_salary_paid(
+    staff_user_id: int,
+    shop_name: str,
+    salary_month: str,
+    net_amount: float,
+) -> None:
+    """In-app notification + Web Push when a staff member's salary is marked PAID."""
+    try:
+        msg = (
+            f"Your salary of INR {float(net_amount):.2f} for {salary_month} "
+            f"at {shop_name} has been marked as PAID."
+        )
+        create_notification(
+            user_id=staff_user_id,
+            title="Salary Credited",
+            message=msg,
+            notif_type="SALARY_PAID",
+            reference_type="SHOP",
+            reference_id=None,
+        )
+        send_push_to_user(
+            user_id=staff_user_id,
+            title="Salary Credited",
+            body=msg,
+            url="/dashboard",
+            data={"type": "SALARY_PAID", "salary_month": salary_month},
+        )
+    except Exception as exc:
+        print(f"[Notification Task] notify_salary_paid failed for user_id={staff_user_id}: {exc}")
