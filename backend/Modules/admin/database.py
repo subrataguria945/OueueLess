@@ -362,7 +362,20 @@ def get_dashboard_stats():
                 """,
                 (1,),
             )
-            return cur.fetchone()
+            stats = cur.fetchone()
+            if not stats:
+                return None
+
+            cur.execute(
+                """
+                SELECT COALESCE(SUM(amount), 0) AS total_revenue
+                FROM public.payments
+                WHERE status = 'PAID'
+                """
+            )
+            rev_row = cur.fetchone()
+            stats["total_revenue"] = float(rev_row["total_revenue"]) if rev_row else 0.0
+            return stats
 
 
 _PLAN_COLUMNS = """
@@ -520,3 +533,241 @@ def update_subscription_plan_indb(plan_id: int, updates: dict) -> dict:
             "status": 500,
             "message": "Database error while updating subscription plan.",
         }
+
+
+def get_admin_tokens_indb(
+    limit: int,
+    offset: int,
+    shop_id: int | None = None,
+    status: str | None = None,
+    token_date=None,
+    search: str | None = None,
+) -> dict:
+    conditions = []
+    params: dict = {"limit": limit, "offset": offset}
+
+    if shop_id is not None:
+        conditions.append("t.shop_id = %(shop_id)s")
+        params["shop_id"] = shop_id
+    if status:
+        conditions.append("UPPER(ts.status_name) = UPPER(%(status)s)")
+        params["status"] = status.strip()
+    if token_date is not None:
+        conditions.append("t.date = %(token_date)s")
+        params["token_date"] = token_date
+    if search and search.strip():
+        conditions.append(
+            """
+            (
+                t.token_str ILIKE %(search)s
+                OR s.shopname ILIKE %(search)s
+                OR COALESCE(u.fullname, t.guest_name, '') ILIKE %(search)s
+                OR COALESCE(u.email, '') ILIKE %(search)s
+                OR COALESCE(u.phone, t.guest_phone, '') ILIKE %(search)s
+            )
+            """
+        )
+        params["search"] = f"%{search.strip()}%"
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT COUNT(*) AS total_records
+                FROM public.tokens t
+                JOIN public.shops s ON s.shopid = t.shop_id
+                JOIN public.token_status ts ON ts.status_id = t.status_id
+                LEFT JOIN public.users u ON u.userid = t.user_id
+                {where_sql}
+                """,
+                params,
+            )
+            total_records = cur.fetchone()["total_records"]
+
+            cur.execute(
+                f"""
+                SELECT
+                    t.token_id,
+                    t.token_number,
+                    t.token_str,
+                    t.date,
+                    t.shop_id,
+                    s.shopname AS shop_name,
+                    s.city AS shop_city,
+                    t.user_id,
+                    COALESCE(u.fullname, t.guest_name) AS customer_name,
+                    u.email AS customer_email,
+                    COALESCE(u.phone, t.guest_phone) AS customer_phone,
+                    t.service_id,
+                    sv.service_name,
+                    t.combo_id,
+                    c.combo_name,
+                    COALESCE(c.combo_name, sv.service_name) AS item_name,
+                    COALESCE(c.combo_price, sv.price) AS item_price,
+                    t.counter_id,
+                    ctr.counter_name,
+                    t.preferred_staff_id,
+                    t.served_by_staff_id,
+                    COALESCE(su_served.fullname, su_pref.fullname) AS staff_name,
+                    ts.status_name AS status,
+                    t.is_priority,
+                    t.slot_start_time,
+                    t.slot_end_time,
+                    t.issue_time,
+                    t.start_time,
+                    t.complete_time
+                FROM public.tokens t
+                JOIN public.shops s ON s.shopid = t.shop_id
+                JOIN public.token_status ts ON ts.status_id = t.status_id
+                LEFT JOIN public.users u ON u.userid = t.user_id
+                LEFT JOIN public.services sv ON sv.service_id = t.service_id
+                LEFT JOIN public.combo_offers c ON c.combo_id = t.combo_id
+                LEFT JOIN public.counters ctr ON ctr.counter_id = t.counter_id
+                LEFT JOIN public.staff_details sd_served ON sd_served.staff_id = t.served_by_staff_id
+                LEFT JOIN public.users su_served ON su_served.userid = sd_served.user_id
+                LEFT JOIN public.staff_details sd_pref ON sd_pref.staff_id = t.preferred_staff_id
+                LEFT JOIN public.users su_pref ON su_pref.userid = sd_pref.user_id
+                {where_sql}
+                ORDER BY t.issue_time DESC, t.token_id DESC
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                params,
+            )
+            rows = cur.fetchall()
+
+    tokens = []
+    for r in rows:
+        tokens.append(
+            {
+                **r,
+                "date": r["date"].isoformat() if r.get("date") else None,
+                "item_price": float(r["item_price"]) if r.get("item_price") is not None else None,
+                "slot_start_time": r["slot_start_time"].isoformat() if r.get("slot_start_time") else None,
+                "slot_end_time": r["slot_end_time"].isoformat() if r.get("slot_end_time") else None,
+                "issue_time": r["issue_time"].isoformat() if r.get("issue_time") else None,
+                "start_time": r["start_time"].isoformat() if r.get("start_time") else None,
+                "complete_time": r["complete_time"].isoformat() if r.get("complete_time") else None,
+            }
+        )
+
+    return {
+        "tokens": tokens,
+        "total_records": total_records,
+    }
+
+
+def _serialize_admin_payment(r: dict) -> dict:
+    return {
+        **r,
+        "amount": float(r["amount"]) if r.get("amount") is not None else 0.0,
+        "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+        "updated_at": r["updated_at"].isoformat() if r.get("updated_at") else None,
+    }
+
+
+def get_admin_payments_indb(
+    limit: int,
+    offset: int,
+    status: str | None = None,
+    shop_id: int | None = None,
+    user_id: int | None = None,
+    search: str | None = None,
+) -> dict:
+    conditions = []
+    params: dict = {"limit": limit, "offset": offset}
+
+    if status:
+        conditions.append("UPPER(p.status) = UPPER(%(status)s)")
+        params["status"] = status.strip()
+    if shop_id is not None:
+        conditions.append("p.shop_id = %(shop_id)s")
+        params["shop_id"] = shop_id
+    if user_id is not None:
+        conditions.append("p.user_id = %(user_id)s")
+        params["user_id"] = user_id
+    if search and search.strip():
+        conditions.append(
+            """
+            (
+                p.razorpay_order_id ILIKE %(search)s
+                OR COALESCE(p.razorpay_payment_id, '') ILIKE %(search)s
+                OR COALESCE(t.token_str, '') ILIKE %(search)s
+                OR s.shopname ILIKE %(search)s
+                OR u.fullname ILIKE %(search)s
+                OR u.email ILIKE %(search)s
+            )
+            """
+        )
+        params["search"] = f"%{search.strip()}%"
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT
+                    COUNT(*) AS total_records,
+                    COALESCE(SUM(CASE WHEN p.status = 'PAID' THEN p.amount ELSE 0 END), 0) AS total_revenue
+                FROM public.payments p
+                JOIN public.tokens t ON t.token_id = p.token_id
+                JOIN public.shops s ON s.shopid = p.shop_id
+                JOIN public.users u ON u.userid = p.user_id
+                {where_sql}
+                """,
+                params,
+            )
+            agg = cur.fetchone()
+            total_records = agg["total_records"]
+            total_revenue = float(agg["total_revenue"] or 0.0)
+
+            cur.execute(
+                f"""
+                SELECT
+                    p.payment_id,
+                    p.token_id,
+                    t.token_str,
+                    p.user_id,
+                    u.fullname AS customer_name,
+                    u.email AS customer_email,
+                    p.shop_id,
+                    s.shopname AS shop_name,
+                    COALESCE(c.combo_name, sv.service_name) AS item_name,
+                    p.amount,
+                    p.currency,
+                    p.razorpay_order_id,
+                    p.razorpay_payment_id,
+                    p.status,
+                    p.created_at,
+                    p.updated_at
+                FROM public.payments p
+                JOIN public.tokens t ON t.token_id = p.token_id
+                JOIN public.shops s ON s.shopid = p.shop_id
+                JOIN public.users u ON u.userid = p.user_id
+                LEFT JOIN public.services sv ON sv.service_id = t.service_id
+                LEFT JOIN public.combo_offers c ON c.combo_id = t.combo_id
+                {where_sql}
+                ORDER BY p.created_at DESC, p.payment_id DESC
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                params,
+            )
+            rows = [_serialize_admin_payment(r) for r in cur.fetchall()]
+
+    return {
+        "payments": rows,
+        "total_records": total_records,
+        "total_revenue": total_revenue,
+    }
+
+
+def user_exists_indb(user_id: int) -> bool:
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM public.users WHERE userid = %s LIMIT 1",
+                (user_id,),
+            )
+            return cur.fetchone() is not None

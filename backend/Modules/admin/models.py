@@ -118,6 +118,7 @@ class DashboardStats(BaseModel):
     total_shops: int
     active_shops: int
     inactive_shops: int
+    total_revenue: float = 0.0
     updated_at: datetime
 
 

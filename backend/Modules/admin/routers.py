@@ -1,3 +1,4 @@
+from datetime import date
 from fastapi import APIRouter, Depends, Path, Query, HTTPException, status
 from Library.Security.gatekeeper import require_admin
 from Modules.Pagination.schemas import PaginationParams
@@ -23,6 +24,9 @@ from .utility import (
     list_subscription_plans,
     create_subscription_plan,
     update_subscription_plan,
+    get_admin_tokens_list,
+    get_admin_payments_list,
+    get_admin_user_payments,
 )
 
 router = APIRouter()
@@ -165,6 +169,65 @@ def update_subscription_plan_route(
         raise HTTPException(
             status_code=response.get("status_code", 400),
             detail=response.get("message", "Failed to update subscription plan."),
+        )
+    return response
+
+
+@router.get("/tokens")
+def get_all_tokens_admin_route(
+    shop_id: int | None = Query(default=None, gt=0),
+    status: str | None = Query(default=None),
+    token_date: date | None = Query(default=None),
+    search: str | None = Query(default=None),
+    pagination: PaginationParams = Depends(),
+    _: int = Depends(require_admin),
+):
+    return get_admin_tokens_list(
+        page=pagination.page,
+        limit=pagination.limit,
+        shop_id=shop_id,
+        status=status,
+        token_date=token_date,
+        search=search,
+    )
+
+
+@router.get("/payments")
+def get_all_payments_admin_route(
+    status: str | None = Query(default=None),
+    shop_id: int | None = Query(default=None, gt=0),
+    user_id: int | None = Query(default=None, gt=0),
+    search: str | None = Query(default=None),
+    pagination: PaginationParams = Depends(),
+    _: int = Depends(require_admin),
+):
+    return get_admin_payments_list(
+        page=pagination.page,
+        limit=pagination.limit,
+        status=status,
+        shop_id=shop_id,
+        user_id=user_id,
+        search=search,
+    )
+
+
+@router.get("/users/{user_id}/payments")
+def get_user_payments_admin_route(
+    user_id: int = Path(..., gt=0),
+    status: str | None = Query(default=None),
+    pagination: PaginationParams = Depends(),
+    _: int = Depends(require_admin),
+):
+    response = get_admin_user_payments(
+        user_id=user_id,
+        page=pagination.page,
+        limit=pagination.limit,
+        status=status,
+    )
+    if response.get("status") != "success":
+        raise HTTPException(
+            status_code=response.get("status_code", 404),
+            detail=response.get("message", "User not found."),
         )
     return response
 

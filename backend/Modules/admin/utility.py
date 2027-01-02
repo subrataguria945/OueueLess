@@ -13,6 +13,9 @@ from .database import (
     get_subscription_plans_indb,
     create_subscription_plan_indb,
     update_subscription_plan_indb,
+    get_admin_tokens_indb,
+    get_admin_payments_indb,
+    user_exists_indb,
 )
 from Modules.Pagination.utility import create_pagination_meta
 
@@ -245,3 +248,89 @@ def update_subscription_plan(plan_id: int, updates: dict) -> dict:
         "status_code": response.get("status", 400),
         "message": response.get("message", "Failed to update subscription plan."),
     }
+
+
+def get_admin_tokens_list(
+    page: int,
+    limit: int | None,
+    shop_id: int | None = None,
+    status: str | None = None,
+    token_date=None,
+    search: str | None = None,
+) -> dict:
+    effective_limit = limit if limit is not None else 20
+    offset = (page - 1) * effective_limit
+    response = get_admin_tokens_indb(
+        limit=effective_limit,
+        offset=offset,
+        shop_id=shop_id,
+        status=status,
+        token_date=token_date,
+        search=search,
+    )
+    pagination = create_pagination_meta(
+        page=page,
+        limit=effective_limit,
+        total_records=response["total_records"],
+    )
+    return {
+        "status": "success",
+        "message": "Tokens fetched successfully",
+        "data": response["tokens"],
+        "pagination": pagination,
+    }
+
+
+def get_admin_payments_list(
+    page: int,
+    limit: int | None,
+    status: str | None = None,
+    shop_id: int | None = None,
+    user_id: int | None = None,
+    search: str | None = None,
+) -> dict:
+    effective_limit = limit if limit is not None else 20
+    offset = (page - 1) * effective_limit
+    response = get_admin_payments_indb(
+        limit=effective_limit,
+        offset=offset,
+        status=status,
+        shop_id=shop_id,
+        user_id=user_id,
+        search=search,
+    )
+    pagination = create_pagination_meta(
+        page=page,
+        limit=effective_limit,
+        total_records=response["total_records"],
+    )
+    return {
+        "status": "success",
+        "message": "Payments fetched successfully",
+        "summary": {
+            "total_revenue": response["total_revenue"],
+            "total_payments": response["total_records"],
+        },
+        "data": response["payments"],
+        "pagination": pagination,
+    }
+
+
+def get_admin_user_payments(
+    user_id: int,
+    page: int,
+    limit: int | None,
+    status: str | None = None,
+) -> dict:
+    if not user_exists_indb(user_id):
+        return {
+            "status": "failed",
+            "status_code": 404,
+            "message": "User not found.",
+        }
+    return get_admin_payments_list(
+        page=page,
+        limit=limit,
+        status=status,
+        user_id=user_id,
+    )
